@@ -34,12 +34,17 @@ const ReportsModule = {
     const contentStock = document.getElementById('reportsTab_stock');
     const contentReceipts = document.getElementById('reportsTab_receipts');
 
-    const activeClasses = 'reports-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-600 text-white shadow-md transition cursor-pointer';
-    const inactiveClasses = 'reports-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 transition cursor-pointer';
+    const activeClasses = 'reports-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer bg-amber-600 text-white shadow-md';
+    const inactiveClasses = 'reports-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80';
 
     if (btnOverview) btnOverview.className = (tabName === 'overview') ? activeClasses : inactiveClasses;
     if (btnStock) btnStock.className = (tabName === 'stock') ? activeClasses : inactiveClasses;
-    if (btnReceipts) btnReceipts.className = (tabName === 'receipts') ? 'reports-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-blue-600 text-white shadow-md transition cursor-pointer' : inactiveClasses;
+    if (btnReceipts) btnReceipts.className = (tabName === 'receipts') ? 'reports-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer bg-blue-600 text-white shadow-md' : inactiveClasses;
+
+    const mobileSelect = document.getElementById('reportsMobileTabSelect');
+    if (mobileSelect && mobileSelect.value !== tabName) {
+      mobileSelect.value = tabName;
+    }
 
     if (contentOverview) contentOverview.classList.toggle('hidden', tabName !== 'overview');
     if (contentStock) contentStock.classList.toggle('hidden', tabName !== 'stock');

@@ -141,6 +141,20 @@ const FinanceModule = {
     if (backBtn) backBtn.classList.toggle('hidden', isHub);
     if (subTabsBar) subTabsBar.classList.add('hidden');
 
+    // Sync Left Sidebar active button
+    document.querySelectorAll('.finance-sidebar-btn').forEach(b => {
+      const isAct = b.dataset.subscreen === this.currentSubScreen;
+      b.className = isAct
+        ? 'finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer bg-purple-600 text-white shadow-md'
+        : 'finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80';
+    });
+
+    // Sync Mobile Dropdown Selector
+    const mobileSelect = document.getElementById('financeMobileTabSelect');
+    if (mobileSelect && mobileSelect.value !== this.currentSubScreen) {
+      mobileSelect.value = this.currentSubScreen;
+    }
+
     // Reset all tab contents
     ['day', 'summary', 'ledger', 'closing', 'settings'].forEach(k => {
       const el = document.getElementById(`financeTab_${k}`);
@@ -185,17 +199,23 @@ const FinanceModule = {
   },
 
   updateTabPermissionUI() {
+    const canDay = window.Auth && typeof window.Auth.can === 'function' ? window.Auth.can('finance', 'dayControl') : true;
     const btnDay = document.getElementById('financeTabBtn_day');
     if (btnDay) {
-      const canDay = window.Auth && typeof window.Auth.can === 'function' ? window.Auth.can('finance', 'dayControl') : true;
       btnDay.style.display = canDay ? 'inline-flex' : 'none';
     }
+    ['openday', 'drawers', 'closeday'].forEach(sub => {
+      const sb = document.querySelector(`.finance-sidebar-btn[data-subscreen="${sub}"]`);
+      if (sb) sb.style.display = canDay ? 'flex' : 'none';
+    });
 
+    const canSettings = window.Auth && typeof window.Auth.can === 'function' ? window.Auth.can('finance', 'settings') : true;
     const btnSettings = document.getElementById('financeTabBtn_settings');
     if (btnSettings) {
-      const canSettings = window.Auth && typeof window.Auth.can === 'function' ? window.Auth.can('finance', 'settings') : true;
       btnSettings.style.display = canSettings ? 'inline-flex' : 'none';
     }
+    const sbSettings = document.querySelector('.finance-sidebar-btn[data-subscreen="settings"]');
+    if (sbSettings) sbSettings.style.display = canSettings ? 'flex' : 'none';
   },
 
   formatLocalDate(d) {

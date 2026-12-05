@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ระบบขายสินค้าและสต๊อก (POS & Stock Management)</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/app.css?v=20261205-v24">
-  <link rel="stylesheet" href="css/receipt.css?v=20261205-v24">
+  <link rel="stylesheet" href="css/app.css?v=20261205-v25">
+  <link rel="stylesheet" href="css/receipt.css?v=20261205-v25">
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col font-sans antialiased select-none">
 
@@ -300,14 +300,80 @@
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
-      <div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-        <button data-tab="products" class="stock-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 text-white shadow-md">📋 แคตตาล็อกสินค้า</button>
-        <button data-tab="receive" class="stock-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200">📥 รับสินค้าเข้า</button>
-        <button data-tab="adjust" class="stock-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200">⚖️ ตรวจนับ/ปรับยอด</button>
-        <button data-tab="transfer" class="stock-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200">🔄 โอนย้ายสาขา</button>
-        <button data-tab="card" class="stock-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200">📜 Stock Card</button>
-      </div>
+      <!-- Main Stock 2-Column Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left Navigation Sidebar (3 cols on lg) -->
+        <aside class="lg:col-span-3 lg:sticky lg:top-4 bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm space-y-4">
+          <!-- Mobile Dropdown Selector (visible only < lg) -->
+          <div class="block lg:hidden">
+            <label class="block text-xs font-bold text-slate-500 mb-1.5 flex items-center gap-1">
+              <span>📦</span> <span>เลือกเมนูสต๊อกสินค้า</span>
+            </label>
+            <select id="stockMobileTabSelect" onchange="StockModule.switchTab(this.value)"
+                    class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-600">
+              <optgroup label="📦 จัดการสินค้า">
+                <option value="products">📋 แคตตาล็อกสินค้า</option>
+              </optgroup>
+              <optgroup label="🔄 เคลื่อนไหวสต๊อก">
+                <option value="receive">📥 รับสินค้าเข้า</option>
+                <option value="adjust">⚖️ ตรวจนับ/ปรับยอด</option>
+                <option value="transfer">🔄 โอนย้ายสาขา</option>
+              </optgroup>
+              <optgroup label="📜 ประวัติและติดตาม">
+                <option value="card">📜 Stock Card</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <!-- Desktop Grouped Sidebar (hidden on mobile, visible lg:block) -->
+          <div class="hidden lg:block space-y-4">
+            <!-- Group 1: Products -->
+            <div>
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>📦</span> <span>จัดการสินค้า</span>
+              </div>
+              <div class="space-y-1">
+                <button data-tab="products" class="stock-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer bg-emerald-600 text-white shadow-md">
+                  <span class="text-sm">📋</span> <span class="flex-1">แคตตาล็อกสินค้า</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 2: Stock Movements -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>🔄</span> <span>เคลื่อนไหวสต๊อก</span>
+              </div>
+              <div class="space-y-1">
+                <button data-tab="receive" class="stock-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">📥</span> <span class="flex-1">รับสินค้าเข้า</span>
+                </button>
+                <button data-tab="adjust" class="stock-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">⚖️</span> <span class="flex-1">ตรวจนับ/ปรับยอด</span>
+                </button>
+                <button data-tab="transfer" class="stock-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">🔄</span> <span class="flex-1">โอนย้ายสาขา</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 3: History -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>📜</span> <span>ประวัติและติดตาม</span>
+              </div>
+              <div class="space-y-1">
+                <button data-tab="card" class="stock-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">📜</span> <span class="flex-1">Stock Card</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Content Area (9 cols on lg) -->
+        <div class="lg:col-span-9 min-w-0 space-y-4">
 
       <!-- Tab Content 1: Products Table -->
       <div id="stockTab_products" class="stock-tab-content bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
@@ -467,6 +533,9 @@
         </div>
       </div>
 
+        </div><!-- End Right Content Area -->
+      </div><!-- End Main Stock 2-Column Grid -->
+
     </section>
 
         <!-- 5. REPORTS SCREEN -->
@@ -478,21 +547,75 @@
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
-      <div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-        <button id="reportsTabBtn_overview" onclick="ReportsModule.switchTab('overview')"
-                class="reports-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-600 text-white shadow-md transition cursor-pointer">
-          📊 ยอดขายและสินค้าขายดี
-        </button>
-        <button id="reportsTabBtn_stock" onclick="ReportsModule.switchTab('stock')"
-                class="reports-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 transition cursor-pointer">
-          📦 รายงานสต๊อกและสินค้าใกล้หมด
-        </button>
-        <button id="reportsTabBtn_receipts" onclick="ReportsModule.switchTab('receipts')"
-                class="reports-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 transition cursor-pointer">
-          🧾 ตรวจสอบใบเสร็จและ Reprint
-        </button>
-      </div>
+      <!-- Main Reports 2-Column Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left Navigation Sidebar (3 cols on lg) -->
+        <aside class="lg:col-span-3 lg:sticky lg:top-4 bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm space-y-4">
+          <!-- Mobile Dropdown Selector (visible only < lg) -->
+          <div class="block lg:hidden">
+            <label class="block text-xs font-bold text-slate-500 mb-1.5 flex items-center gap-1">
+              <span>📊</span> <span>เลือกประเภทรายงาน</span>
+            </label>
+            <select id="reportsMobileTabSelect" onchange="ReportsModule.switchTab(this.value)"
+                    class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-amber-600">
+              <optgroup label="📊 ภาพรวมและยอดขาย">
+                <option value="overview">📊 ยอดขายและสินค้าขายดี</option>
+              </optgroup>
+              <optgroup label="📦 สินค้าและสต๊อก">
+                <option value="stock">📦 รายงานสต๊อกและสินค้าใกล้หมด</option>
+              </optgroup>
+              <optgroup label="🧾 ประวัติเอกสาร">
+                <option value="receipts">🧾 ตรวจสอบใบเสร็จและ Reprint</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <!-- Desktop Grouped Sidebar (hidden on mobile, visible lg:block) -->
+          <div class="hidden lg:block space-y-4">
+            <!-- Group 1: Sales Overview -->
+            <div>
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>📊</span> <span>ภาพรวมและยอดขาย</span>
+              </div>
+              <div class="space-y-1">
+                <button id="reportsTabBtn_overview" onclick="ReportsModule.switchTab('overview')"
+                        class="reports-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer bg-amber-600 text-white shadow-md">
+                  <span class="text-sm">📊</span> <span class="flex-1">ยอดขายและสินค้าขายดี</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 2: Inventory -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>📦</span> <span>สินค้าและสต๊อก</span>
+              </div>
+              <div class="space-y-1">
+                <button id="reportsTabBtn_stock" onclick="ReportsModule.switchTab('stock')"
+                        class="reports-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">📦</span> <span class="flex-1">สต๊อกและสินค้าใกล้หมด</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 3: Receipts -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>🧾</span> <span>ประวัติเอกสาร</span>
+              </div>
+              <div class="space-y-1">
+                <button id="reportsTabBtn_receipts" onclick="ReportsModule.switchTab('receipts')"
+                        class="reports-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">🧾</span> <span class="flex-1">ใบเสร็จและ Reprint</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Content Area (9 cols on lg) -->
+        <div class="lg:col-span-9 min-w-0 space-y-4">
 
       <!-- Tab Content 1: Overview & Analytics -->
       <div id="reportsTab_overview" class="reports-tab-content space-y-6">
@@ -774,6 +897,9 @@
           </div>
         </div>
       </div>
+
+        </div><!-- End Right Content Area -->
+      </div><!-- End Main Reports 2-Column Grid -->
     </section>
 
     <!-- 6. FINANCE SCREEN (HUB + SEPARATED SUB-SCREENS) -->
@@ -795,6 +921,107 @@
           <span id="financeHubStatusText">กำลังโหลดสถานะวันทำการ...</span>
         </div>
       </div>
+
+      <!-- Main Finance 2-Column Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left Navigation Sidebar (3 cols on lg) -->
+        <aside class="lg:col-span-3 lg:sticky lg:top-4 bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm space-y-4">
+          <!-- Mobile Dropdown Selector (visible only < lg) -->
+          <div class="block lg:hidden">
+            <label class="block text-xs font-bold text-slate-500 mb-1.5 flex items-center gap-1">
+              <span>💰</span> <span>เลือกเมนูระบบการเงิน</span>
+            </label>
+            <select id="financeMobileTabSelect" onchange="Router.navigate(this.value === 'hub' ? 'finance' : 'finance_' + this.value)"
+                    class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:border-purple-600">
+              <optgroup label="🏠 หน้าหลักการเงิน">
+                <option value="hub">🏠 ภาพรวม (Hub)</option>
+              </optgroup>
+              <optgroup label="🌅 วันทำการและลิ้นชัก">
+                <option value="openday">🌅 เปิดวันทำการ</option>
+                <option value="drawers">🗄️ ลิ้นชักจุดขาย</option>
+                <option value="closeday">🔒 ปิดวันทำการ &amp; Z-Report</option>
+              </optgroup>
+              <optgroup label="💎 บัญชีและรายงานเงินสด">
+                <option value="pettycash">📝 รายรับ-รายจ่าย</option>
+                <option value="summary">💎 สรุปกระแสเงินสด</option>
+              </optgroup>
+              <optgroup label="⚙️ การตั้งค่า">
+                <option value="settings">⚙️ ตั้งค่าระบบการเงิน</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <!-- Desktop Grouped Sidebar (hidden on mobile, visible lg:block) -->
+          <div class="hidden lg:block space-y-4">
+            <!-- Group 1: Overview -->
+            <div>
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>🏠</span> <span>หน้าหลักการเงิน</span>
+              </div>
+              <div class="space-y-1">
+                <button data-subscreen="hub" onclick="Router.navigate('finance')"
+                        class="finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer bg-purple-600 text-white shadow-md">
+                  <span class="text-sm">🏠</span> <span class="flex-1">ภาพรวม (Hub)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 2: Day & Drawers -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>🌅</span> <span>วันทำการและลิ้นชัก</span>
+              </div>
+              <div class="space-y-1">
+                <button data-subscreen="openday" onclick="Router.navigate('finance_openday')"
+                        class="finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">🌅</span> <span class="flex-1">เปิดวันทำการ</span>
+                </button>
+                <button data-subscreen="drawers" onclick="Router.navigate('finance_drawers')"
+                        class="finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">🗄️</span> <span class="flex-1">ลิ้นชักจุดขาย</span>
+                </button>
+                <button data-subscreen="closeday" onclick="Router.navigate('finance_closeday')"
+                        class="finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">🔒</span> <span class="flex-1">ปิดวันทำการ &amp; Z-Report</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 3: Cash & Ledger -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>💎</span> <span>บัญชีและกระแสเงินสด</span>
+              </div>
+              <div class="space-y-1">
+                <button data-subscreen="pettycash" onclick="Router.navigate('finance_pettycash')"
+                        class="finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">📝</span> <span class="flex-1">รายรับ-รายจ่าย</span>
+                </button>
+                <button data-subscreen="summary" onclick="Router.navigate('finance_summary')"
+                        class="finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">💎</span> <span class="flex-1">สรุปกระแสเงินสด</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 4: Settings -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="px-3 pb-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span>⚙️</span> <span>การตั้งค่า</span>
+              </div>
+              <div class="space-y-1">
+                <button data-subscreen="settings" onclick="Router.navigate('finance_settings')"
+                        class="finance-sidebar-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80">
+                  <span class="text-sm">⚙️</span> <span class="flex-1">ตั้งค่าระบบการเงิน</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Content Area (9 cols on lg) -->
+        <div class="lg:col-span-9 min-w-0 space-y-4">
 
       <!-- Finance Hub Launcher Panel (Visible on #finance) -->
       <div id="financeHubPanel" class="space-y-5">
@@ -1819,6 +2046,9 @@
 
         </div>
       </div>
+
+        </div><!-- End Right Content Area -->
+      </div><!-- End Main Finance 2-Column Grid -->
     </section>
 
     <!-- 6. ADMIN SCREEN -->
@@ -4007,22 +4237,22 @@
   <iframe id="receiptPrintIframe" class="hidden"></iframe>
 
   <!-- ================= SCRIPTS ================= -->
-  <script src="config.js?v=20261205-v24"></script>
-  <script src="js/numberToThai.js?v=20261205-v24"></script>
-  <script src="js/sound.js?v=20261205-v24"></script>
-  <script src="js/print.js?v=20261205-v24"></script>
-  <script src="js/ui.js?v=20261205-v24"></script>
-  <script src="js/api.js?v=20261205-v24"></script>
-  <script src="js/auth.js?v=20261205-v24"></script>
-  <script src="js/modules/launcher.js?v=20261205-v24"></script>
-  <script src="js/modules/sales.js?v=20261205-v24"></script>
-  <script src="js/modules/stock.js?v=20261205-v24"></script>
-  <script src="js/modules/reports.js?v=20261205-v24"></script>
-  <script src="js/modules/finance.js?v=20261205-v24"></script>
-  <script src="js/modules/admin.js?v=20261205-v24"></script>
-  <script src="js/modules/manualData.js?v=20261205-v24"></script>
-  <script src="js/modules/manual.js?v=20261205-v24"></script>
-  <script src="js/router.js?v=20261205-v24"></script>
+  <script src="config.js?v=20261205-v25"></script>
+  <script src="js/numberToThai.js?v=20261205-v25"></script>
+  <script src="js/sound.js?v=20261205-v25"></script>
+  <script src="js/print.js?v=20261205-v25"></script>
+  <script src="js/ui.js?v=20261205-v25"></script>
+  <script src="js/api.js?v=20261205-v25"></script>
+  <script src="js/auth.js?v=20261205-v25"></script>
+  <script src="js/modules/launcher.js?v=20261205-v25"></script>
+  <script src="js/modules/sales.js?v=20261205-v25"></script>
+  <script src="js/modules/stock.js?v=20261205-v25"></script>
+  <script src="js/modules/reports.js?v=20261205-v25"></script>
+  <script src="js/modules/finance.js?v=20261205-v25"></script>
+  <script src="js/modules/admin.js?v=20261205-v25"></script>
+  <script src="js/modules/manualData.js?v=20261205-v25"></script>
+  <script src="js/modules/manual.js?v=20261205-v25"></script>
+  <script src="js/router.js?v=20261205-v25"></script>
 
   <script>
     // System Startup
