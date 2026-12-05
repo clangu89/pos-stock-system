@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ระบบขายสินค้าและสต๊อก (POS & Stock Management)</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/app.css?v=20261031-v22">
-  <link rel="stylesheet" href="css/receipt.css?v=20261031-v22">
+  <link rel="stylesheet" href="css/app.css?v=20261205-v24">
+  <link rel="stylesheet" href="css/receipt.css?v=20261205-v24">
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col font-sans antialiased select-none">
 
   <!-- ================= TOP HEADER BAR ================= -->
   <header id="mainHeader" class="sticky top-0 z-40 glass-header border-b border-slate-200/80 shadow-sm transition-all">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+    <div id="mainHeaderInner" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
       
       <!-- Brand, Launcher Switcher & Manual Button -->
       <div class="flex items-center gap-2 sm:gap-3">
@@ -52,11 +52,11 @@
       <!-- Right Controls: Branch Switcher, User Profile & Logout -->
       <div class="flex items-center gap-2 sm:gap-2.5">
         <!-- Active Branch Badge / Switcher -->
-        <div id="headerBranchContainer" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-bold text-xs border border-slate-200 hover:border-blue-300 transition cursor-pointer select-none"
+        <div id="headerBranchContainer" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-2xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-bold text-xs border border-slate-200 hover:border-blue-300 transition cursor-pointer select-none"
              onclick="Auth.openBranchSwitcherModal()" title="คลิกเพื่อสลับสาขาที่เข้าใช้งาน">
           <span>🏢</span>
-          <span id="headerBranchName">สาขาหลัก</span>
-          <span class="text-[10px] text-slate-400 font-mono" id="headerBranchCode">(MAIN)</span>
+          <span id="headerBranchName" class="hidden sm:inline">สาขาหลัก</span>
+          <span class="text-[10px] text-slate-500 sm:text-slate-400 font-mono" id="headerBranchCode">(MAIN)</span>
           <span class="text-[10px] text-slate-400">▾</span>
         </div>
 
@@ -76,7 +76,7 @@
   </header>
 
   <!-- ================= MAIN VIEW CONTAINERS ================= -->
-  <main class="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 flex flex-col">
+  <main id="mainContainer" class="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 flex flex-col">
 
     <!-- 1. LOGIN SCREEN -->
     <section id="view_login" class="view-screen my-auto flex flex-col items-center justify-center py-12">
@@ -138,9 +138,9 @@
     </section>
 
     <!-- 3. POS SALES SCREEN (MULTIPLE BILLS + VOICE + PRINT) -->
-    <section id="view_sales" class="view-screen hidden flex-1 flex flex-col gap-3">
+    <section id="view_sales" class="view-screen hidden flex-1 flex flex-col gap-2.5 lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden">
       <!-- POS Top Status & Control Bar -->
-      <div id="posDayDrawerStatusBar" class="bg-white px-4 py-2 rounded-2xl border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-2.5 text-xs">
+      <div id="posDayDrawerStatusBar" class="bg-white px-3.5 py-2 rounded-2xl border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs flex-shrink-0">
         <div class="flex items-center gap-2 flex-wrap">
           <!-- Station Pill -->
           <div class="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 border border-slate-200 font-bold text-slate-700">
@@ -166,16 +166,16 @@
           <span id="posPolicyWarnBadge" class="hidden text-[11px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
             ⚠️ ยังไม่ได้เปิดวัน/ลิ้นชัก
           </span>
-          <button onclick="SalesModule.openDrawerModal()" id="posManageDrawerBtn" class="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer">
+          <button onclick="SalesModule.openDrawerModal()" id="posManageDrawerBtn" title="จัดการลิ้นชัก (F8)" class="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer">
             <span>🗄️</span> <span id="posManageDrawerBtnText">เปิด/ปิดลิ้นชัก</span>
           </button>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
+      <div class="grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_430px] gap-3.5 flex-1 min-h-0">
         
-        <!-- Left: Product Catalog & Barcode Scanner (7 cols) -->
-        <div class="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col gap-4">
+        <!-- Left: Product Catalog & Barcode Scanner -->
+        <div class="bg-white rounded-3xl p-3.5 sm:p-4 border border-slate-200/80 shadow-sm flex flex-col gap-3 min-h-0">
           
           <!-- Scanner & Search Bar -->
           <div class="flex items-center gap-2">
@@ -220,18 +220,18 @@
           </div>
 
           <!-- Product Cards Grid -->
-          <div id="posProductGrid" class="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 pr-1 max-h-[calc(100vh-270px)]">
+          <div id="posProductGrid" class="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 pr-1 content-start">
             <!-- Rendered by sales.js -->
           </div>
 
         </div>
 
-        <!-- Right: Multi-Bill Tabs & Cart (5 cols) -->
-        <div class="lg:col-span-5 bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+        <!-- Right: Multi-Bill Tabs & Cart -->
+        <div class="bg-white rounded-3xl p-3.5 sm:p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between min-h-0">
           
           <!-- Top: Multi-Bill Tabs -->
-          <div>
-            <div id="posBillTabsContainer" class="flex items-center gap-1 overflow-x-auto border-b border-slate-200 pb-0.5 mb-3">
+          <div class="flex-1 flex flex-col min-h-0">
+            <div id="posBillTabsContainer" class="flex items-center gap-1 overflow-x-auto border-b border-slate-200 pb-0.5 mb-2.5 flex-shrink-0">
               <!-- Rendered by sales.js (Bill 1, Bill 2, Bill 3...) -->
             </div>
 
@@ -242,7 +242,7 @@
           </div>
 
           <!-- Bottom: Cart Summary & Checkout -->
-          <div class="pt-4 border-t border-slate-200 space-y-3">
+          <div class="pt-3 border-t border-slate-200 space-y-2.5 flex-shrink-0">
             <div class="space-y-1 text-xs">
               <div class="flex justify-between text-slate-500 font-medium">
                 <span>ยอดรวมสินค้า (Subtotal)</span>
@@ -251,8 +251,8 @@
               <div class="flex justify-between text-slate-500 font-medium items-center">
                 <span class="flex items-center gap-1">
                   ส่วนลดท้ายบิล
-                  <button onclick="const d = prompt('กรุณาระบุจำนวนเงินส่วนลด (บาท):', '0'); if(d !== null) SalesModule.setBillDiscount(d);"
-                          class="text-blue-600 hover:underline font-bold text-[11px]">(แก้)</button>
+                  <button onclick="SalesModule.openBillDiscountModal()"
+                          class="text-blue-600 hover:underline font-bold text-[11px] cursor-pointer">(แก้)</button>
                 </span>
                 <span id="posSummaryDiscount" class="font-mono font-bold text-rose-600">฿0.00</span>
               </div>
@@ -776,17 +776,93 @@
       </div>
     </section>
 
-    <!-- 6. FINANCE SCREEN -->
+    <!-- 6. FINANCE SCREEN (HUB + SEPARATED SUB-SCREENS) -->
     <section id="view_finance" class="view-screen hidden space-y-5 flex-1">
+      <!-- Top Header with Sub-screen Breadcrumb -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-3">
-        <div>
-          <h1 class="text-2xl font-black text-slate-900 tracking-tight">ระบบการเงิน (Finance)</h1>
-          <p class="text-xs text-slate-500">บริหารกระแสเงินสด บันทึกรายรับ-รายจ่ายหน้าร้าน ปิดยอดนับเงินสด และพิมพ์ใบส่งเงิน</p>
+        <div class="flex items-center gap-3 flex-wrap">
+          <button id="financeBackToHubBtn" onclick="Router.navigate('finance')"
+                  class="hidden px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 font-extrabold text-xs border border-purple-200 transition cursor-pointer flex items-center gap-1.5">
+            <span>←</span> <span>กลับระบบการเงิน</span>
+          </button>
+          <div>
+            <h1 id="financePageTitle" class="text-2xl font-black text-slate-900 tracking-tight">ระบบการเงิน (Finance)</h1>
+            <p id="financePageSubtitle" class="text-xs text-slate-500">เลือกหน้าจอการทำงานที่ต้องการ หรือดูสถานะวันทำการและลิ้นชักล่าสุด</p>
+          </div>
+        </div>
+        <div id="financeHubLiveStatusPill" class="px-3.5 py-2 rounded-2xl bg-white border border-slate-200 shadow-xs text-xs font-bold text-slate-700 flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-400" id="financeHubStatusDot"></span>
+          <span id="financeHubStatusText">กำลังโหลดสถานะวันทำการ...</span>
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
-      <div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+      <!-- Finance Hub Launcher Panel (Visible on #finance) -->
+      <div id="financeHubPanel" class="space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div id="financeHubCard_openday" onclick="Router.navigate('finance_openday')"
+               class="group bg-white border border-slate-200/80 hover:border-amber-400 rounded-3xl p-5 shadow-sm hover:shadow-xl transition-all cursor-pointer">
+            <div class="flex items-center justify-between mb-3">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center text-2xl shadow-md">🌅</div>
+              <span id="financeHubBadge_openday" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">ตรวจสอบ...</span>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-amber-700 mb-1">เปิดวันทำการ (Open Day)</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">กำหนดเงินสดตั้งต้นประจำวันและเปิดวันทำการสาขาให้แคชเชียร์เริ่มขาย</p>
+          </div>
+
+          <div id="financeHubCard_drawers" onclick="Router.navigate('finance_drawers')"
+               class="group bg-white border border-slate-200/80 hover:border-purple-400 rounded-3xl p-5 shadow-sm hover:shadow-xl transition-all cursor-pointer">
+            <div class="flex items-center justify-between mb-3">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-600 to-purple-700 text-white flex items-center justify-center text-2xl shadow-md">🗄️</div>
+              <span id="financeHubBadge_drawers" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700">0 เปิดอยู่</span>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-purple-700 mb-1">เปิด-ปิดลิ้นชักจุดขาย (Drawers)</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">เปิดลิ้นชักใหม่ เติมเงิน/ส่งเซฟระหว่างกะ นับธนบัตรปิดกะ และตรวจยอดเงินสด</p>
+          </div>
+
+          <div id="financeHubCard_closeday" onclick="Router.navigate('finance_closeday')"
+               class="group bg-white border border-slate-200/80 hover:border-indigo-400 rounded-3xl p-5 shadow-sm hover:shadow-xl transition-all cursor-pointer">
+            <div class="flex items-center justify-between mb-3">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white flex items-center justify-center text-2xl shadow-md">🔒</div>
+              <span id="financeHubBadge_closeday" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700">Z-Report</span>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-indigo-700 mb-1">ปิดวันทำการ & Z-Report</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">ตรวจสอบความพร้อมลิ้นชักทุกเครื่อง สรุปยอดรวมวัน ออก Z-Report และดูประวัติย้อนหลัง</p>
+          </div>
+
+          <div id="financeHubCard_pettycash" onclick="Router.navigate('finance_pettycash')"
+               class="group bg-white border border-slate-200/80 hover:border-emerald-400 rounded-3xl p-5 shadow-sm hover:shadow-xl transition-all cursor-pointer">
+            <div class="flex items-center justify-between mb-3">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center text-2xl shadow-md">📝</div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700">Petty Cash</span>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-emerald-700 mb-1">บันทึกรายรับ-รายจ่ายหน้าร้าน</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">บันทึกค่าใช้จ่ายเงินสดย่อย ค่าของใช้หน้าร้าน รายรับอื่น และส่งออกไฟล์ CSV</p>
+          </div>
+
+          <div id="financeHubCard_summary" onclick="Router.navigate('finance_summary')"
+               class="group bg-white border border-slate-200/80 hover:border-sky-400 rounded-3xl p-5 shadow-sm hover:shadow-xl transition-all cursor-pointer">
+            <div class="flex items-center justify-between mb-3">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white flex items-center justify-center text-2xl shadow-md">💎</div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700">Cash Flow</span>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-sky-700 mb-1">สรุปกระแสเงินสดและกำไร</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">วิเคราะห์รายรับ-รายจ่าย ต้นทุนขาย กำไรสุทธิ และตารางกระแสเงินสดรายวัน</p>
+          </div>
+
+          <div id="financeHubCard_settings" onclick="Router.navigate('finance_settings')"
+               class="group bg-white border border-slate-200/80 hover:border-slate-400 rounded-3xl p-5 shadow-sm hover:shadow-xl transition-all cursor-pointer">
+            <div class="flex items-center justify-between mb-3">
+              <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-700 to-gray-900 text-white flex items-center justify-center text-2xl shadow-md">⚙️</div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">Policy</span>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900 group-hover:text-slate-700 mb-1">ตั้งค่าระบบการเงิน</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">กำหนดเงินทอนตั้งต้น นโยบายเปิด-ปิดวัน/ลิ้นชัก หมวดหมู่ค่าใช้จ่าย และใบส่งเงิน</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs (Quick Switcher inside Sub-screens) -->
+      <div id="financeSubTabsBar" class="hidden flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
         <button id="financeTabBtn_day" onclick="FinanceModule.switchTab('day')"
                 class="finance-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 transition cursor-pointer">
           🌅 เปิด-ปิดวันทำการ
@@ -801,7 +877,7 @@
         </button>
         <button id="financeTabBtn_closing" onclick="FinanceModule.switchTab('closing')"
                 class="finance-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 transition cursor-pointer">
-          🗄️ เปิด-ปิดลิ้นชัก / นับเงินสด
+          🗄️ ปิดยอด / นับเงินสด
         </button>
         <button id="financeTabBtn_settings" onclick="FinanceModule.switchTab('settings')"
                 class="finance-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 transition cursor-pointer">
@@ -812,7 +888,7 @@
       <!-- Tab Content 0: Business Day Control & Drawer Monitor -->
       <div id="financeTab_day" class="finance-tab-content hidden space-y-6">
         <!-- Control Header & Active Day Banner -->
-        <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
+        <div id="financeDayHeaderSection" class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3 flex-wrap">
               <div>
@@ -886,7 +962,7 @@
         </div>
 
         <!-- Live Drawers Monitor for this Business Day -->
-        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div id="financeLiveDrawersSection" class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
           <div class="p-4 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
             <div>
               <h3 class="font-extrabold text-sm text-slate-900 flex items-center gap-2">
@@ -983,7 +1059,7 @@
         </div>
 
         <!-- Business Days History Table -->
-        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div id="financeDayHistorySection" class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
           <div class="p-4 border-b border-slate-100 flex items-center justify-between">
             <h3 class="font-extrabold text-sm text-slate-900 flex items-center gap-2">
               <span>📜</span> <span>ประวัติการเปิด-ปิดวันทำการย้อนหลัง</span>
@@ -3837,25 +3913,116 @@
     </div>
   </div>
 
+  <!-- POS Bill Discount Modal -->
+  <div id="posBillDiscountModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-xs w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+        <h3 class="font-black text-base text-slate-900">ส่วนลดท้ายบิล (บาท)</h3>
+        <button onclick="UI.closeModal('posBillDiscountModal')" class="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
+      </div>
+      <input type="number" step="0.01" min="0" id="posBillDiscountInput"
+             onkeydown="if(event.key==='Enter') SalesModule.confirmBillDiscount()"
+             placeholder="0.00"
+             class="w-full px-4 py-2.5 text-xl font-black font-mono text-right rounded-2xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-blue-600 focus:bg-white">
+      <div class="flex gap-2">
+        <button type="button" onclick="UI.closeModal('posBillDiscountModal')" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="SalesModule.confirmBillDiscount()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm cursor-pointer">บันทึกส่วนลด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- POS Switch Station Modal -->
+  <div id="posSwitchStationModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+        <h3 class="font-black text-base text-slate-900">🖥️ สลับเครื่องจุดขาย (Station)</h3>
+        <button onclick="UI.closeModal('posSwitchStationModal')" class="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <button type="button" onclick="SalesModule.confirmSwitchStation('POS-01')" class="py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-mono font-bold text-xs border border-slate-200 cursor-pointer">POS-01</button>
+        <button type="button" onclick="SalesModule.confirmSwitchStation('POS-02')" class="py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-mono font-bold text-xs border border-slate-200 cursor-pointer">POS-02</button>
+        <button type="button" onclick="SalesModule.confirmSwitchStation('POS-03')" class="py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-mono font-bold text-xs border border-slate-200 cursor-pointer">POS-03</button>
+      </div>
+      <input type="text" id="posSwitchStationInput"
+             onkeydown="if(event.key==='Enter') SalesModule.confirmSwitchStation()"
+             placeholder="ระบุรหัสเครื่อง เช่น POS-01"
+             class="w-full px-3.5 py-2.5 text-sm font-mono font-bold uppercase rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-blue-600 focus:bg-white">
+      <div class="flex gap-2">
+        <button type="button" onclick="UI.closeModal('posSwitchStationModal')" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="SalesModule.confirmSwitchStation()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm cursor-pointer">สลับเครื่อง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- POS Drawer Movement Modal -->
+  <div id="posDrawerMovementModal" class="hidden fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+        <h3 id="posDrawerMovementTitle" class="font-black text-base text-slate-900">การเคลื่อนไหวเงินสด</h3>
+        <button onclick="UI.closeModal('posDrawerMovementModal')" class="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">จำนวนเงิน (บาท) *</label>
+          <input type="number" step="0.01" min="0" id="posDrawerMovementAmount"
+                 placeholder="0.00"
+                 class="w-full px-3.5 py-2.5 text-lg font-mono font-black text-right rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-purple-600 focus:bg-white">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">หมายเหตุ / เหตุผล (ถ้ามี)</label>
+          <input type="text" id="posDrawerMovementNote"
+                 onkeydown="if(event.key==='Enter') SalesModule.confirmDrawerMovement()"
+                 placeholder="เช่น เติมเหรียญทอน หรือ ส่งเงินเข้าตู้เซฟ..."
+                 class="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-purple-600 focus:bg-white">
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="UI.closeModal('posDrawerMovementModal')" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="SalesModule.confirmDrawerMovement()" class="flex-1 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm cursor-pointer">บันทึกรายการ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Finance Void Petty Cash Txn Modal -->
+  <div id="financeVoidTxnModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+        <h3 class="font-black text-base text-rose-700">🚫 ยกเลิกรายการรับ-จ่าย</h3>
+        <button onclick="UI.closeModal('financeVoidTxnModal')" class="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">เหตุผลในการยกเลิก *</label>
+        <input type="text" id="financeVoidTxnReasonInput"
+               onkeydown="if(event.key==='Enter') FinanceModule.confirmVoidTxn()"
+               placeholder="ระบุเหตุผลในการยกเลิก..."
+               class="w-full px-3.5 py-2.5 text-xs font-medium rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-rose-500 focus:bg-white">
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="UI.closeModal('financeVoidTxnModal')" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">ปิด</button>
+        <button type="button" onclick="FinanceModule.confirmVoidTxn()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm cursor-pointer">ยืนยันยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
   <iframe id="receiptPrintIframe" class="hidden"></iframe>
 
   <!-- ================= SCRIPTS ================= -->
-  <script src="config.js?v=20261112-v23"></script>
-  <script src="js/numberToThai.js?v=20261112-v23"></script>
-  <script src="js/sound.js?v=20261112-v23"></script>
-  <script src="js/print.js?v=20261112-v23"></script>
-  <script src="js/ui.js?v=20261112-v23"></script>
-  <script src="js/api.js?v=20261112-v23"></script>
-  <script src="js/auth.js?v=20261112-v23"></script>
-  <script src="js/modules/launcher.js?v=20261112-v23"></script>
-  <script src="js/modules/sales.js?v=20261112-v23"></script>
-  <script src="js/modules/stock.js?v=20261112-v23"></script>
-  <script src="js/modules/reports.js?v=20261112-v23"></script>
-  <script src="js/modules/finance.js?v=20261112-v23"></script>
-  <script src="js/modules/admin.js?v=20261112-v23"></script>
-  <script src="js/modules/manualData.js?v=20261112-v23"></script>
-  <script src="js/modules/manual.js?v=20261112-v23"></script>
-  <script src="js/router.js?v=20261112-v23"></script>
+  <script src="config.js?v=20261205-v24"></script>
+  <script src="js/numberToThai.js?v=20261205-v24"></script>
+  <script src="js/sound.js?v=20261205-v24"></script>
+  <script src="js/print.js?v=20261205-v24"></script>
+  <script src="js/ui.js?v=20261205-v24"></script>
+  <script src="js/api.js?v=20261205-v24"></script>
+  <script src="js/auth.js?v=20261205-v24"></script>
+  <script src="js/modules/launcher.js?v=20261205-v24"></script>
+  <script src="js/modules/sales.js?v=20261205-v24"></script>
+  <script src="js/modules/stock.js?v=20261205-v24"></script>
+  <script src="js/modules/reports.js?v=20261205-v24"></script>
+  <script src="js/modules/finance.js?v=20261205-v24"></script>
+  <script src="js/modules/admin.js?v=20261205-v24"></script>
+  <script src="js/modules/manualData.js?v=20261205-v24"></script>
+  <script src="js/modules/manual.js?v=20261205-v24"></script>
+  <script src="js/router.js?v=20261205-v24"></script>
 
   <script>
     // System Startup

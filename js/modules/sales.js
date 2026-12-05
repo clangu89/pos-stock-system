@@ -42,8 +42,12 @@ const SalesModule = {
 
   async refreshData() {
     UI.showLoading('กำลังโหลดข้อมูลสินค้าและสต๊อก...');
-    const res = await Api.call('pos:init', { branchId: this.activeBranchId, stationId: this.stationId });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('pos:init', { branchId: this.activeBranchId, stationId: this.stationId });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       this.products = res.products || [];
@@ -61,6 +65,19 @@ const SalesModule = {
       this.renderProductGrid();
       this.renderBillTabs();
       this.renderCart();
+    } else {
+      const grid = document.getElementById('posProductGrid');
+      if (grid) {
+        grid.innerHTML = `
+          <div class="col-span-full py-14 text-center space-y-3">
+            <div class="text-4xl">⚠️</div>
+            <div class="font-bold text-slate-700 text-sm">${this.escapeHtml((res && (res.error || res.message)) || 'ไม่สามารถโหลดข้อมูลสินค้าได้')}</div>
+            <button onclick="SalesModule.refreshData()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm cursor-pointer">
+              🔄 ลองโหลดใหม่อีกครั้ง
+            </button>
+          </div>
+        `;
+      }
     }
   },
 
@@ -239,17 +256,27 @@ const SalesModule = {
       });
     }
 
-    // Keyboard Shortcuts (F2: New Bill, F4: Payment, F8: Hold/Switch)
-    window.addEventListener('keydown', e => {
-      if (Router.currentView !== 'sales') return;
-      if (e.key === 'F2') {
-        e.preventDefault();
-        this.addNewBill();
-      } else if (e.key === 'F4') {
-        e.preventDefault();
-        this.openPaymentModal();
-      }
-    });
+    // Keyboard Shortcuts (F2: New Bill, F4: Payment, F8: Cash Drawer) - bind once
+    if (!window._posGlobalKeydownBound) {
+      window._posGlobalKeydownBound = true;
+      window.addEventListener('keydown', e => {
+        if (typeof Router === 'undefined' || Router.currentView !== 'sales') return;
+        // Skip shortcuts if any modal is open
+        const openModals = document.querySelectorAll('.fixed.inset-0.flex:not(.hidden)');
+        if (openModals && openModals.length > 0) return;
+
+        if (e.key === 'F2') {
+          e.preventDefault();
+          SalesModule.addNewBill();
+        } else if (e.key === 'F4') {
+          e.preventDefault();
+          SalesModule.openPaymentModal();
+        } else if (e.key === 'F8') {
+          e.preventDefault();
+          SalesModule.openDrawerModal();
+        }
+      });
+    }
   },
 
   stripThaiDiacritics(str) {
@@ -696,6 +723,49 @@ const SalesModule = {
     this.renderCart();
   },
 
+  setItemQty(sku, rawVal) {
+    const bill = this.getActiveBill();
+    const item = bill.items.find(i => i.sku === sku);
+    if (!item) return;
+
+    const parsed = parseFloat(rawVal);
+    if (isNaN(parsed) || parsed <= 0) {
+      this.removeItemFromCart(sku);
+      return;
+    }
+
+    const prod = this.products.find(p => p.sku === sku);
+    if (prod && prod.stockQty !== undefined && parsed > prod.stockQty) {
+      SoundManager.announceOutOfStock(prod.name);
+      UI.showToast(`สต๊อกคงเหลือไม่พอ (คงเหลือ ${prod.stockQty})`, 'warning');
+      this.renderCart();
+      return;
+    }
+
+    item.qty = parsed;
+    item.amount = Math.max(0, (item.qty * item.unitPrice) - item.discount);
+    bill.clientTxnId = this.generateClientTxnId();
+    bill.txnSchema = 2;
+    this.saveDraftBills();
+    this.renderBillTabs();
+    this.renderCart();
+  },
+
+  openBillDiscountModal() {
+    const bill = this.getActiveBill();
+    const input = document.getElementById('posBillDiscountInput');
+    if (input) input.value = bill ? (bill.discount || 0) : 0;
+    UI.openModal('posBillDiscountModal');
+    setTimeout(() => input && input.focus(), 60);
+  },
+
+  confirmBillDiscount() {
+    const input = document.getElementById('posBillDiscountInput');
+    const val = input ? input.value : '0';
+    UI.closeModal('posBillDiscountModal');
+    this.setBillDiscount(val);
+  },
+
   removeItemFromCart(sku) {
     const bill = this.getActiveBill();
     bill.items = bill.items.filter(i => i.sku !== sku);
@@ -799,21 +869,21 @@ const SalesModule = {
 
       return `
         <div onclick="SalesModule.addProductBySku('${p.sku}')"
-             class="group bg-white rounded-2xl p-3.5 border border-slate-200 hover:border-blue-500 shadow-sm hover:shadow-lg transition-all duration-200 cursor-pointer flex flex-col justify-between select-none relative overflow-hidden ${isOut ? 'opacity-60' : ''}">
+             class="group bg-white rounded-2xl p-2.5 border border-slate-200 hover:border-blue-500 shadow-sm hover:shadow-md transition-all duration-150 cursor-pointer flex flex-col justify-between select-none relative overflow-hidden ${isOut ? 'opacity-60' : ''}">
           <div>
-            <div class="flex items-start justify-between gap-1 mb-1.5">
-              <span class="text-xs font-mono font-bold text-slate-400">${displaySku}</span>
-              <span class="text-[11px] px-2 py-0.5 rounded-full font-bold ${isOut ? 'bg-rose-100 text-rose-700' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
-                คงเหลือ: ${stock}
+            <div class="flex items-start justify-between gap-1 mb-1">
+              <span class="text-[11px] font-mono font-bold text-slate-400">${displaySku}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full font-bold ${isOut ? 'bg-rose-100 text-rose-700' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
+                ${stock}
               </span>
             </div>
-            <h4 class="font-bold text-sm text-slate-800 group-hover:text-blue-600 transition-colors line-clamp-2 mb-2 leading-snug">
+            <h4 class="font-bold text-xs sm:text-sm text-slate-800 group-hover:text-blue-600 transition-colors line-clamp-2 mb-1.5 leading-snug">
               ${displayName}
             </h4>
           </div>
-          <div class="flex items-baseline justify-between pt-2 border-t border-slate-100">
-            <span class="text-xs text-slate-400">${this.escapeHtml(p.unit || 'ชิ้น')}</span>
-            <span class="text-base font-extrabold text-blue-700">฿${(parseFloat(p.salePrice) || 0).toFixed(2)}</span>
+          <div class="flex items-baseline justify-between pt-1.5 border-t border-slate-100">
+            <span class="text-[11px] text-slate-400">${this.escapeHtml(p.unit || 'ชิ้น')}</span>
+            <span class="text-sm sm:text-base font-extrabold text-blue-700">฿${(parseFloat(p.salePrice) || 0).toFixed(2)}</span>
           </div>
         </div>
       `;
@@ -873,14 +943,17 @@ const SalesModule = {
           <div class="font-bold text-sm text-slate-900 line-clamp-1">${it.name}</div>
           <div class="text-xs text-slate-400 font-mono">฿${it.unitPrice.toFixed(2)} / ชิ้น</div>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1">
           <button onclick="SalesModule.updateItemQty('${it.sku}', -1)"
-                  class="w-7 h-7 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center hover:bg-slate-100 transition shadow-sm">
+                  class="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-base flex items-center justify-center hover:bg-slate-100 active:scale-95 transition shadow-sm cursor-pointer">
             -
           </button>
-          <span class="w-8 text-center font-extrabold text-sm text-slate-800 font-mono">${it.qty}</span>
+          <input type="number" min="1" step="1" value="${it.qty}"
+                 onchange="SalesModule.setItemQty('${it.sku}', this.value)"
+                 onclick="this.select()"
+                 class="w-11 h-9 text-center font-extrabold text-sm text-slate-800 font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
           <button onclick="SalesModule.updateItemQty('${it.sku}', 1)"
-                  class="w-7 h-7 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center hover:bg-slate-100 transition shadow-sm">
+                  class="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-base flex items-center justify-center hover:bg-slate-100 active:scale-95 transition shadow-sm cursor-pointer">
             +
           </button>
         </div>
@@ -1439,11 +1512,19 @@ const SalesModule = {
 
   // ================= POS DAY & DRAWER CONTROLS =================
 
-  async promptSwitchStation() {
+  promptSwitchStation() {
     const current = this.stationId || 'POS-01';
-    const next = prompt('ระบุรหัสเครื่องจุดขาย (Station ID):', current);
-    if (!next) return;
-    const clean = next.trim().toUpperCase();
+    const input = document.getElementById('posSwitchStationInput');
+    if (input) input.value = current;
+    UI.openModal('posSwitchStationModal');
+    setTimeout(() => input && input.focus(), 60);
+  },
+
+  async confirmSwitchStation(presetStationId = '') {
+    const current = this.stationId || 'POS-01';
+    const raw = presetStationId || document.getElementById('posSwitchStationInput')?.value || '';
+    const clean = raw.trim().toUpperCase();
+    UI.closeModal('posSwitchStationModal');
     if (!clean || clean === current) return;
     this.stationId = clean;
     localStorage.setItem(CONFIG.STORAGE_KEYS.STATION_ID, clean);
@@ -1687,7 +1768,7 @@ const SalesModule = {
     }
   },
 
-  async promptMovement(type) {
+  promptMovement(type) {
     const dId = (this.activeDrawerPreview && this.activeDrawerPreview.drawer && this.activeDrawerPreview.drawer.drawerId) ||
                 (this.dayDrawerStatus && this.dayDrawerStatus.activeDrawer && this.dayDrawerStatus.activeDrawer.drawerId);
 
@@ -1696,33 +1777,50 @@ const SalesModule = {
       return;
     }
 
+    this._pendingMovement = { drawerId: dId, type };
     let title = 'การเคลื่อนไหวเงินสด';
-    if (type === 'CASH_IN') title = 'เติมเงินทอนเข้าลิ้นชัก (Cash In)';
-    else if (type === 'CASH_OUT') title = 'นำเงินสดออกจากลิ้นชัก (Cash Out)';
-    else if (type === 'CASH_DROP') title = 'ดึงเงินสดส่งตู้เซฟกลางกะ (Cash Drop)';
+    if (type === 'CASH_IN') title = '➕ เติมเงินทอนเข้าลิ้นชัก (Cash In)';
+    else if (type === 'CASH_OUT') title = '➖ นำเงินสดออกจากลิ้นชัก (Cash Out)';
+    else if (type === 'CASH_DROP') title = '📥 ดึงเงินสดส่งตู้เซฟกลางกะ (Cash Drop)';
 
-    const amtStr = prompt(`${title}\nระบุจำนวนเงิน (บาท):`);
-    if (amtStr === null) return;
-    const amount = parseFloat(amtStr);
+    const titleEl = document.getElementById('posDrawerMovementTitle');
+    const amtEl = document.getElementById('posDrawerMovementAmount');
+    const noteEl = document.getElementById('posDrawerMovementNote');
+    if (titleEl) titleEl.textContent = title;
+    if (amtEl) amtEl.value = '';
+    if (noteEl) noteEl.value = '';
+    UI.openModal('posDrawerMovementModal');
+    setTimeout(() => amtEl && amtEl.focus(), 60);
+  },
+
+  async confirmDrawerMovement() {
+    const pending = this._pendingMovement;
+    if (!pending) return;
+
+    const amount = parseFloat(document.getElementById('posDrawerMovementAmount')?.value);
+    const note = document.getElementById('posDrawerMovementNote')?.value.trim() || '';
     if (isNaN(amount) || amount <= 0) {
       UI.showToast('กรุณาระบุจำนวนเงินที่มากกว่า 0', 'warning');
       return;
     }
 
-    const note = prompt(`ระบุหมายเหตุ / เหตุผล (ถ้ามี):`, '') || '';
-
+    UI.closeModal('posDrawerMovementModal');
     UI.showLoading('กำลังบันทึกการเคลื่อนไหวเงินสด...');
-    const res = await Api.call('finance:drawerMovement', {
-      drawerId: dId,
-      type,
-      amount,
-      reason: note,
-      note
-    });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('finance:drawerMovement', {
+        drawerId: pending.drawerId,
+        type: pending.type,
+        amount,
+        reason: note,
+        note
+      });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
-      UI.showToast(`บันทึก ${title} เรียบร้อยแล้ว (฿${amount.toFixed(2)})`, 'success');
+      UI.showToast(`บันทึกรายการเคลื่อนไหวเงินสดเรียบร้อยแล้ว (฿${amount.toFixed(2)})`, 'success');
       await this.openDrawerModal();
       await this.refreshDayDrawerStatusSilent();
       if (typeof FinanceModule !== 'undefined' && !document.getElementById('view_finance')?.classList.contains('hidden')) {

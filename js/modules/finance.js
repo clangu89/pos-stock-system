@@ -5,6 +5,7 @@
 const FinanceModule = {
   branches: [],
   currentTab: 'day',
+  currentSubScreen: 'hub',
   activeDayStatus: null,
   activeDayClosePreview: null,
   activeZReport: null,
@@ -20,13 +21,167 @@ const FinanceModule = {
   newIncomeCats: [],
   manualFloatEdited: false,
 
-  async activate() {
+  async activate(subScreen = 'hub') {
+    this.currentSubScreen = subScreen || 'hub';
     this.updateTabPermissionUI();
-    await this.loadSettings();
+    await this.loadFinanceInitBundle();
     this.setDefaultDates();
-    await this.loadBranches();
     this.populateSettingsScopeDropdown();
-    await this.switchTab(this.currentTab);
+    await this.applyFinanceSubScreen(this.currentSubScreen);
+  },
+
+  async loadFinanceInitBundle() {
+    const activeBranchId = (window.Auth && window.Auth.activeBranch && window.Auth.activeBranch.branchId) || 'B01';
+    const res = await Api.call('finance:init', { branchId: activeBranchId });
+    if (res && res.ok) {
+      if (res.branches) {
+        this.applyBranchesList(res.branches);
+      }
+      if (res.settings) {
+        const sObj = res.settings.settings || res.settings.effective || res.settings;
+        this.cachedSettings = sObj;
+      }
+      if (res.dayDrawerStatus) {
+        this.activeDayStatus = res.dayDrawerStatus;
+        this.updateHubStatusUI(res.dayDrawerStatus);
+      }
+      return;
+    }
+    // Fallback to parallel calls
+    await Promise.all([
+      this.loadSettings(this.activeSettingsScope),
+      this.loadBranches()
+    ]);
+  },
+
+  applyBranchesList(branches) {
+    this.branches = branches || [];
+    const optionsHtml = '<option value="">ทุกสาขา</option>' + this.branches.map(b => `
+      <option value="${b.branchId}">${b.name}</option>
+    `).join('');
+
+    const finBranch = document.getElementById('financeBranchSelect');
+    if (finBranch) finBranch.innerHTML = optionsHtml;
+
+    const txBranch = document.getElementById('financeTxnBranchFilter');
+    if (txBranch) txBranch.innerHTML = optionsHtml;
+
+    const activeBranchId = (window.Auth && window.Auth.activeBranch && window.Auth.activeBranch.branchId) || (this.branches[0] && this.branches[0].branchId) || 'B01';
+    const branchOnlyHtml = this.branches.map(b => `
+      <option value="${b.branchId}" ${b.branchId === activeBranchId ? 'selected' : ''}>${b.name}</option>
+    `).join('');
+
+    const dayBranch = document.getElementById('financeDayBranchSelect');
+    if (dayBranch) dayBranch.innerHTML = branchOnlyHtml;
+
+    const closeBranch = document.getElementById('financeClosingBranchSelect');
+    if (closeBranch) closeBranch.innerHTML = branchOnlyHtml;
+
+    const modalBranch = document.getElementById('financeTxnModalBranch');
+    if (modalBranch) modalBranch.innerHTML = branchOnlyHtml;
+  },
+
+  updateHubStatusUI(status) {
+    const activeDay = status && status.activeDay;
+    const openCount = (status && status.openDrawersCount) || 0;
+
+    const dot = document.getElementById('financeHubStatusDot');
+    const txt = document.getElementById('financeHubStatusText');
+    const openBadge = document.getElementById('financeHubBadge_openday');
+    const drwBadge = document.getElementById('financeHubBadge_drawers');
+
+    if (activeDay && activeDay.status === 'OPEN') {
+      if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse';
+      if (txt) txt.textContent = `เปิดวันแล้ว (${activeDay.businessDate}) • ลิ้นชักเปิดอยู่ ${openCount} เครื่อง`;
+      if (openBadge) {
+        openBadge.textContent = 'เปิดวันอยู่';
+        openBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800';
+      }
+    } else {
+      if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+      if (txt) txt.textContent = 'ยังไม่ได้เปิดวันทำการวันนี้';
+      if (openBadge) {
+        openBadge.textContent = 'ยังไม่เปิดวัน';
+        openBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
+      }
+    }
+    if (drwBadge) {
+      drwBadge.textContent = `${openCount} เปิดอยู่`;
+    }
+  },
+
+  async applyFinanceSubScreen(subScreen = 'hub') {
+    this.currentSubScreen = subScreen || 'hub';
+    const hubPanel = document.getElementById('financeHubPanel');
+    const backBtn = document.getElementById('financeBackToHubBtn');
+    const subTabsBar = document.getElementById('financeSubTabsBar');
+    const titleEl = document.getElementById('financePageTitle');
+    const subtitleEl = document.getElementById('financePageSubtitle');
+
+    const dayHeaderSec = document.getElementById('financeDayHeaderSection');
+    const drawersSec = document.getElementById('financeLiveDrawersSection');
+    const closePanel = document.getElementById('financeDayClosePanel');
+    const historySec = document.getElementById('financeDayHistorySection');
+
+    const metaMap = {
+      hub: ['ระบบการเงิน (Finance)', 'เลือกหน้าจอการทำงานที่ต้องการ หรือดูสถานะวันทำการและลิ้นชักล่าสุด'],
+      openday: ['🌅 เปิดวันทำการ (Open Business Day)', 'กำหนดเงินสดตั้งต้นประจำวันและเปิดวันทำการสาขา'],
+      drawers: ['🗄️ ลิ้นชักจุดขายและนับเงินสด (Cash Drawers)', 'เปิดลิ้นชักใหม่ เติมเงิน/ส่งเซฟระหว่างกะ และตรวจยอดเงินสด'],
+      closeday: ['🔒 ปิดวันทำการ & Z-Report (Close Day)', 'ตรวจสอบลิ้นชักทุกเครื่อง สรุปปิดวัน และดูประวัติย้อนหลัง'],
+      pettycash: ['📝 รายรับ-รายจ่ายหน้าร้าน (Petty Cash)', 'บันทึกและตรวจสอบรายการรับ-จ่ายเงินสดย่อย'],
+      summary: ['💎 สรุปกระแสเงินสดและกำไร (Summary)', 'วิเคราะห์กระแสเงินสด ต้นทุนขาย และกำไรสุทธิ'],
+      settings: ['⚙️ ตั้งค่าระบบการเงิน (Settings)', 'กำหนดนโยบายเปิด-ปิดวัน ลิ้นชัก เงินทอน และใบส่งเงิน']
+    };
+    const [t, s] = metaMap[subScreen] || metaMap.hub;
+    if (titleEl) titleEl.textContent = t;
+    if (subtitleEl) subtitleEl.textContent = s;
+
+    const isHub = (subScreen === 'hub');
+    if (hubPanel) hubPanel.classList.toggle('hidden', !isHub);
+    if (backBtn) backBtn.classList.toggle('hidden', isHub);
+    if (subTabsBar) subTabsBar.classList.add('hidden');
+
+    // Reset all tab contents
+    ['day', 'summary', 'ledger', 'closing', 'settings'].forEach(k => {
+      const el = document.getElementById(`financeTab_${k}`);
+      if (el) el.classList.add('hidden');
+    });
+
+    if (isHub) {
+      if (this.activeDayStatus) this.updateHubStatusUI(this.activeDayStatus);
+      return;
+    }
+
+    if (subScreen === 'openday') {
+      const dayEl = document.getElementById('financeTab_day');
+      if (dayEl) dayEl.classList.remove('hidden');
+      if (dayHeaderSec) dayHeaderSec.classList.remove('hidden');
+      if (drawersSec) drawersSec.classList.add('hidden');
+      if (closePanel) closePanel.classList.add('hidden');
+      if (historySec) historySec.classList.add('hidden');
+      await this.loadDayStatus();
+    } else if (subScreen === 'drawers') {
+      const dayEl = document.getElementById('financeTab_day');
+      if (dayEl) dayEl.classList.remove('hidden');
+      if (dayHeaderSec) dayHeaderSec.classList.add('hidden');
+      if (drawersSec) drawersSec.classList.remove('hidden');
+      if (closePanel) closePanel.classList.add('hidden');
+      if (historySec) historySec.classList.add('hidden');
+      await this.loadDayStatus();
+    } else if (subScreen === 'closeday') {
+      const dayEl = document.getElementById('financeTab_day');
+      if (dayEl) dayEl.classList.remove('hidden');
+      if (dayHeaderSec) dayHeaderSec.classList.add('hidden');
+      if (drawersSec) drawersSec.classList.add('hidden');
+      if (historySec) historySec.classList.remove('hidden');
+      await Promise.all([this.loadDayStatus(), this.loadBusinessDaysHistory()]);
+    } else if (subScreen === 'pettycash') {
+      await this.switchTab('ledger');
+    } else if (subScreen === 'summary') {
+      await this.switchTab('summary');
+    } else if (subScreen === 'settings') {
+      await this.switchTab('settings');
+    }
   },
 
   updateTabPermissionUI() {
@@ -171,15 +326,19 @@ const FinanceModule = {
     if (contentSettings) contentSettings.classList.toggle('hidden', tabName !== 'settings');
 
     if (tabName === 'day') {
-      await this.loadDayStatus();
-      await this.loadBusinessDaysHistory();
+      await Promise.all([
+        this.loadDayStatus(),
+        this.loadBusinessDaysHistory()
+      ]);
     } else if (tabName === 'summary') {
       await this.fetchSummary();
     } else if (tabName === 'ledger') {
       await this.fetchTxns();
     } else if (tabName === 'closing') {
-      await this.loadClosingPreview();
-      await this.fetchClosingHistory();
+      await Promise.all([
+        this.loadClosingPreview(),
+        this.fetchClosingHistory()
+      ]);
     } else if (tabName === 'settings') {
       await this.loadSettings(this.activeSettingsScope);
       this.renderSettingsUI();
@@ -221,7 +380,7 @@ const FinanceModule = {
 
       if (openCard) openCard.classList.add('hidden');
       if (infoCard) infoCard.classList.remove('hidden');
-      if (closePanel) closePanel.classList.remove('hidden');
+      if (closePanel) closePanel.classList.toggle('hidden', this.currentSubScreen === 'openday' || this.currentSubScreen === 'drawers');
 
       const idEl = document.getElementById('activeDayIdLabel');
       if (idEl) idEl.textContent = activeDay.dayId;
@@ -267,13 +426,13 @@ const FinanceModule = {
       }
     }
 
-    // 2. Fetch live drawers for this Day
-    await this.fetchLiveDrawers(branchId, (activeDay && activeDay.dayId) || '', businessDate);
-
-    // 3. If Day is OPEN, fetch closing preview
+    // 2. Fetch live drawers & closing preview in parallel
+    const tasks = [this.fetchLiveDrawers(branchId, (activeDay && activeDay.dayId) || '', businessDate)];
     if (activeDay && activeDay.status === 'OPEN') {
-      await this.fetchDayClosePreview(branchId, activeDay.dayId);
+      tasks.push(this.fetchDayClosePreview(branchId, activeDay.dayId));
     }
+    await Promise.all(tasks);
+    this.updateHubStatusUI(res);
   },
 
   async fetchLiveDrawers(branchId, dayId, businessDate) {
@@ -1128,22 +1287,36 @@ const FinanceModule = {
 
   async voidTxn(txnId) {
     if (!txnId) return;
-    const reason = prompt('กรุณาระบุเหตุผลในการยกเลิกรายการนี้:');
-    if (reason === null) return; // user cancelled prompt
-    if (!reason.trim()) {
+    this._pendingVoidTxnId = txnId;
+    const input = document.getElementById('financeVoidTxnReasonInput');
+    if (input) input.value = '';
+    UI.openModal('financeVoidTxnModal');
+    setTimeout(() => input && input.focus(), 60);
+  },
+
+  async confirmVoidTxn() {
+    const txnId = this._pendingVoidTxnId;
+    const reason = document.getElementById('financeVoidTxnReasonInput')?.value.trim() || '';
+    if (!txnId) return;
+    if (!reason) {
       UI.showToast('ต้องระบุเหตุผลในการยกเลิก', 'warning');
       return;
     }
 
+    UI.closeModal('financeVoidTxnModal');
     UI.showLoading('กำลังยกเลิกรายการ...');
-    const res = await Api.call('finance:voidTxn', { txnId, reason: reason.trim() });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('finance:voidTxn', { txnId, reason });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('ยกเลิกรายการเรียบร้อยแล้ว', 'success');
       await this.fetchTxns();
     } else {
-      UI.showToast(res.error || 'ไม่สามารถยกเลิกรายการได้', 'error');
+      UI.showToast((res && res.error) || 'ไม่สามารถยกเลิกรายการได้', 'error');
     }
   },
 
@@ -1404,9 +1577,11 @@ const FinanceModule = {
       }
     }
 
-    if (!confirm(`ยืนยันการบันทึกปิดยอดเงินสดประจำวัน (${closeDate})\nยอดนับจริง: ฿${actualCash.toFixed(2)}\nยอดส่งเงิน: ฿${cashDrop.toFixed(2)}`)) {
-      return;
-    }
+    const confirmed = await UI.confirmDialog(
+      'ยืนยันบันทึกปิดยอดเงินสดประจำวัน',
+      `วันที่: ${closeDate}\nยอดนับจริง: ฿${actualCash.toFixed(2)}\nยอดส่งเงิน: ฿${cashDrop.toFixed(2)}`
+    );
+    if (!confirmed) return;
 
     const denoms = [1000, 500, 100, 50, 20, 10, 5, 2, 1];
     const denomBreakdown = {};
@@ -1908,9 +2083,11 @@ const FinanceModule = {
 
   async resetBranchSettings() {
     if (!this.activeSettingsScope) return;
-    if (!confirm('ยืนยันลบการตั้งค่าเฉพาะของสาขานี้ และกลับไปใช้ค่ากลางร่วมตาม Global?')) {
-      return;
-    }
+    const confirmed = await UI.confirmDialog(
+      'ยืนยันรีเซ็ตการตั้งค่าสาขา',
+      'ต้องการลบการตั้งค่าเฉพาะของสาขานี้ และกลับไปใช้ค่ากลางร่วมตาม Global ใช่หรือไม่?'
+    );
+    if (!confirmed) return;
 
     UI.showLoading('กำลังรีเซ็ตการตั้งค่าสาขา...');
     const res = await Api.call('finance:resetBranchSettings', { branchId: this.activeSettingsScope });

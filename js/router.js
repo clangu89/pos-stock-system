@@ -82,7 +82,7 @@ const Router = {
       return;
     }
 
-    if (hash === 'finance' && !Auth.hasPerm('finance', 'view')) {
+    if (hash.startsWith('finance') && !Auth.hasPerm('finance', 'view')) {
       UI.showToast('คุณไม่มีสิทธิ์เข้าใช้งานระบบการเงิน', 'warning');
       window.location.hash = '#launcher';
       return;
@@ -103,37 +103,59 @@ const Router = {
     }
     this.currentView = viewName;
 
+    const isFinanceSub = viewName.startsWith('finance_');
+    const domViewName = (viewName === 'finance' || isFinanceSub) ? 'finance' : viewName;
+    const financeSubScreen = isFinanceSub ? viewName.replace('finance_', '') : 'hub';
+
     // Hide all view containers
     const views = document.querySelectorAll('.view-screen');
     views.forEach(v => {
       v.classList.add('hidden');
-      v.classList.remove('block');
+      v.classList.remove('block', 'flex');
     });
 
     // Show target view container
-    const target = document.getElementById(`view_${viewName}`);
+    const target = document.getElementById(`view_${domViewName}`);
     if (target) {
       target.classList.remove('hidden');
-      target.classList.add('block');
+      target.classList.add(domViewName === 'sales' ? 'flex' : 'block');
+    }
+
+    // Full-bleed viewport layout for POS sales screen
+    const mainEl = document.getElementById('mainContainer') || document.querySelector('main');
+    const headerInner = document.getElementById('mainHeaderInner');
+    if (mainEl) {
+      if (domViewName === 'sales') {
+        mainEl.className = 'flex-1 w-full max-w-none p-2 sm:p-3 flex flex-col';
+      } else {
+        mainEl.className = 'flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 flex flex-col';
+      }
+    }
+    if (headerInner) {
+      if (domViewName === 'sales') {
+        headerInner.className = 'w-full max-w-none px-3 sm:px-4 h-12 flex items-center justify-between gap-3';
+      } else {
+        headerInner.className = 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4';
+      }
     }
 
     // Update Header
     this.updateHeaderUI();
 
     // Trigger module lifecycle
-    if (viewName === 'launcher' && typeof LauncherModule !== 'undefined') {
+    if (domViewName === 'launcher' && typeof LauncherModule !== 'undefined') {
       LauncherModule.render();
-    } else if (viewName === 'sales' && typeof SalesModule !== 'undefined') {
+    } else if (domViewName === 'sales' && typeof SalesModule !== 'undefined') {
       SalesModule.activate();
-    } else if (viewName === 'stock' && typeof StockModule !== 'undefined') {
+    } else if (domViewName === 'stock' && typeof StockModule !== 'undefined') {
       StockModule.activate();
-    } else if (viewName === 'reports' && typeof ReportsModule !== 'undefined') {
+    } else if (domViewName === 'reports' && typeof ReportsModule !== 'undefined') {
       ReportsModule.activate();
-    } else if (viewName === 'finance' && typeof FinanceModule !== 'undefined') {
-      FinanceModule.activate();
-    } else if (viewName === 'admin' && typeof AdminModule !== 'undefined') {
+    } else if (domViewName === 'finance' && typeof FinanceModule !== 'undefined') {
+      FinanceModule.activate(financeSubScreen);
+    } else if (domViewName === 'admin' && typeof AdminModule !== 'undefined') {
       AdminModule.activate();
-    } else if (viewName === 'manual' && typeof ManualModule !== 'undefined') {
+    } else if (domViewName === 'manual' && typeof ManualModule !== 'undefined') {
       ManualModule.activate();
     }
   },
