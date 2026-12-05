@@ -79,11 +79,16 @@ function loginUser(username, password, clientInfo = {}) {
       const lockDate = new Date(now.getTime() + 15 * 60000); // Lock for 15 mins
       lockedUntilStr = lockDate.toISOString();
     }
-    updateRows(SHEETS.USERS, r => r.userId === user.userId, r => {
-      r.failCount = failCount;
-      if (lockedUntilStr) r.lockedUntil = lockedUntilStr;
-      return r;
-    });
+    const failPatch = { failCount: failCount };
+    if (lockedUntilStr) failPatch.lockedUntil = lockedUntilStr;
+    if (user._rowIndex) {
+      updateRowByIndex(SHEETS.USERS, user._rowIndex, failPatch);
+    } else {
+      updateRows(SHEETS.USERS, r => r.userId === user.userId, r => {
+        Object.assign(r, failPatch);
+        return r;
+      });
+    }
     logAudit(user.userId, 'LOGIN_FAILED', 'Users', { username: cleanUsername, failCount });
     throw new Error('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
   }

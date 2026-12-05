@@ -67,10 +67,14 @@ function saveProduct(productData, sessionUser) {
   };
 
   if (existingBySku) {
-    updateRows(SHEETS.PRODUCTS, r => r.sku === sku, r => {
-      Object.assign(r, record);
-      return r;
-    });
+    if (existingBySku._rowIndex) {
+      updateRowByIndex(SHEETS.PRODUCTS, existingBySku._rowIndex, record);
+    } else {
+      updateRows(SHEETS.PRODUCTS, r => r.sku === sku, r => {
+        Object.assign(r, record);
+        return r;
+      });
+    }
     logAudit(sessionUser.userId, 'UPDATE_PRODUCT', 'Products', { sku, name });
   } else {
     record.createdAt = now;
@@ -120,10 +124,14 @@ function saveCategory(catData, sessionUser) {
   };
 
   if (existing) {
-    updateRows(SHEETS.CATEGORIES, r => r.categoryId === categoryId, r => {
-      Object.assign(r, record);
-      return r;
-    });
+    if (existing._rowIndex) {
+      updateRowByIndex(SHEETS.CATEGORIES, existing._rowIndex, record);
+    } else {
+      updateRows(SHEETS.CATEGORIES, r => r.categoryId === categoryId, r => {
+        Object.assign(r, record);
+        return r;
+      });
+    }
     logAudit(sessionUser.userId, 'UPDATE_CATEGORY', 'Categories', { categoryId, name });
   } else {
     appendRow(SHEETS.CATEGORIES, record);
@@ -177,10 +185,14 @@ function saveUnit(unitData, sessionUser) {
   };
 
   if (existing) {
-    updateRows(SHEETS.UNITS, r => r.unitId === unitId, r => {
-      Object.assign(r, record);
-      return r;
-    });
+    if (existing._rowIndex) {
+      updateRowByIndex(SHEETS.UNITS, existing._rowIndex, record);
+    } else {
+      updateRows(SHEETS.UNITS, r => r.unitId === unitId, r => {
+        Object.assign(r, record);
+        return r;
+      });
+    }
     logAudit(sessionUser.userId, 'UPDATE_UNIT', 'Units', { unitId, name });
   } else {
     appendRow(SHEETS.UNITS, record);

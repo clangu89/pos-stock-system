@@ -2,8 +2,6 @@
  * app.css - Styling & POS Interface Theme
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&family=Sarabun:wght@300;400;500;600;700&display=swap');
-
 :root {
   --primary: #2563eb;
   --primary-hover: #1d4ed8;

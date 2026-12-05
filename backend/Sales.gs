@@ -49,10 +49,11 @@ function checkoutSale(payload, sessionUser) {
     const lockAfterClose = finSettings.lockLedgerAfterDayClose !== false;
 
     // 1) Closed day lock enforcement
+    let cachedOpenDay = undefined;
     if (lockAfterClose) {
       const closedDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.businessDate === targetDate && r.status === 'CLOSED');
-      const openDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
-      if (closedDay && !openDay) {
+      cachedOpenDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
+      if (closedDay && !cachedOpenDay) {
         throw new Error(`ไม่สามารถทำรายการขายได้: วันทำการ [${targetDate}] ของสาขานี้ได้ถูกปิดวันเรียบร้อยแล้ว`);
       }
     }
@@ -60,9 +61,13 @@ function checkoutSale(payload, sessionUser) {
     // 2) Resolve active day
     let activeDay = null;
     if (dayId) {
-      activeDay = findRow(SHEETS.BUSINESS_DAYS, r => r.dayId === dayId);
+      activeDay = (cachedOpenDay && cachedOpenDay.dayId === dayId)
+        ? cachedOpenDay
+        : findRow(SHEETS.BUSINESS_DAYS, r => r.dayId === dayId);
     } else {
-      activeDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
+      activeDay = cachedOpenDay !== undefined
+        ? cachedOpenDay
+        : findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
       if (activeDay) dayId = activeDay.dayId;
     }
 
@@ -308,7 +313,7 @@ function checkoutSale(payload, sessionUser) {
       refDoc: receiptNo,
       note: `ขายสินค้า บิลเลขที่ ${receiptNo}`
     }));
-    applyStockMovements(stockMovements, sessionUser.userId, { checkAvailability: !allowNegative, nameMap: nameMap });
+    applyStockMovements(stockMovements, sessionUser.userId, { checkAvailability: !allowNegative, nameMap: nameMap, skipLock: true });
 
     logAudit(sessionUser.userId, 'CHECKOUT_SALE', 'Sales', { receiptNo, total: grandTotal, items: preparedItems.length });
 
@@ -340,7 +345,9 @@ function voidReceipt(receiptNo, reason, sessionUser) {
 
   const lock = acquireScriptLock_(15000);
   try {
-    const sale = findRow(SHEETS.SALES, r => r.receiptNo === receiptNo);
+    const sale = typeof findRowsByText_ === 'function'
+      ? (findRowsByText_(SHEETS.SALES, 'receiptNo', receiptNo)[0] || null)
+      : findRow(SHEETS.SALES, r => r.receiptNo === receiptNo);
     if (!sale) {
       throw new Error(`ไม่พบใบเสร็จเลขที่ ${receiptNo}`);
     }
@@ -429,7 +436,9 @@ function voidReceipt(receiptNo, reason, sessionUser) {
     }
 
     // Return items back into stock
-    const saleItems = findRows(SHEETS.SALE_ITEMS, r => r.receiptNo === receiptNo);
+    const saleItems = typeof findRowsByText_ === 'function'
+      ? findRowsByText_(SHEETS.SALE_ITEMS, 'receiptNo', receiptNo)
+      : findRows(SHEETS.SALE_ITEMS, r => r.receiptNo === receiptNo);
     const returnMovements = saleItems.map(it => ({
       branchId: sale.branchId,
       sku: it.sku,
@@ -441,7 +450,7 @@ function voidReceipt(receiptNo, reason, sessionUser) {
     }));
 
     if (returnMovements.length > 0) {
-      applyStockMovements(returnMovements, sessionUser.userId);
+      applyStockMovements(returnMovements, sessionUser.userId, { skipLock: true });
     }
 
     logAudit(sessionUser.userId, 'VOID_RECEIPT', 'Sales', { receiptNo, reason });
@@ -479,15 +488,23 @@ function getRecentSalesRows_(limit = 100) {
 }
 
 function getRecentSales(branchId = '', limit = 50) {
-  const sales = findRows(SHEETS.SALES, r => !branchId || r.branchId === branchId);
+  const fetchLimit = Math.max(250, parseInt(limit, 10) || 50);
+  const recentRows = typeof getRecentRows_ === 'function'
+    ? getRecentRows_(SHEETS.SALES, fetchLimit)
+    : getRecentSalesRows_(fetchLimit);
+  const sales = branchId ? recentRows.filter(r => r.branchId === branchId) : recentRows;
   return sales.reverse().slice(0, limit);
 }
 
 function getReceiptDetails(receiptNo) {
-  const sale = findRow(SHEETS.SALES, r => r.receiptNo === receiptNo);
+  const sale = typeof findRowsByText_ === 'function'
+    ? (findRowsByText_(SHEETS.SALES, 'receiptNo', receiptNo)[0] || null)
+    : findRow(SHEETS.SALES, r => r.receiptNo === receiptNo);
   if (!sale) throw new Error('ไม่พบข้อมูลใบเสร็จ');
 
-  const items = findRows(SHEETS.SALE_ITEMS, r => r.receiptNo === receiptNo);
+  const items = typeof findRowsByText_ === 'function'
+    ? findRowsByText_(SHEETS.SALE_ITEMS, 'receiptNo', receiptNo)
+    : findRows(SHEETS.SALE_ITEMS, r => r.receiptNo === receiptNo);
   const storeInfo = getReceiptStoreInfo(sale.branchId);
 
   return {
@@ -508,7 +525,10 @@ function getTodaySalesForVoid(branchId = '', dateStr = '') {
     }
   }
 
-  const sales = findRows(SHEETS.SALES, r => {
+  const recentRows = typeof getRecentRows_ === 'function'
+    ? getRecentRows_(SHEETS.SALES, 250)
+    : getRecentSalesRows_(250);
+  const sales = recentRows.filter(r => {
     if (branchId && r.branchId !== branchId) return false;
     if (!r.ts) return false;
     let rowDate = '';

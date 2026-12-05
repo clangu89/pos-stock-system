@@ -20,14 +20,33 @@ const FinanceModule = {
   newExpenseCats: [],
   newIncomeCats: [],
   manualFloatEdited: false,
+  _initDayStatusMeta: null,
+  txnsPage: 1,
+  txnsPageSize: 50,
+  _ledgerFilterTimer: null,
 
   async activate(subScreen = 'hub') {
     this.currentSubScreen = subScreen || 'hub';
     this.updateTabPermissionUI();
+    this.setupLedgerFilterDebounce();
     await this.loadFinanceInitBundle();
     this.setDefaultDates();
     this.populateSettingsScopeDropdown();
     await this.applyFinanceSubScreen(this.currentSubScreen);
+  },
+
+  setupLedgerFilterDebounce() {
+    const searchInput = document.getElementById('financeTxnSearchInput');
+    if (searchInput && !searchInput._finDebounceBound) {
+      searchInput._finDebounceBound = true;
+      searchInput.addEventListener('input', () => {
+        if (this._ledgerFilterTimer) clearTimeout(this._ledgerFilterTimer);
+        this._ledgerFilterTimer = setTimeout(() => {
+          this.txnsPage = 1;
+          this.fetchTxns();
+        }, 200);
+      });
+    }
   },
 
   async loadFinanceInitBundle() {
@@ -43,6 +62,12 @@ const FinanceModule = {
       }
       if (res.dayDrawerStatus) {
         this.activeDayStatus = res.dayDrawerStatus;
+        this._initDayStatusMeta = {
+          branchId: activeBranchId,
+          businessDate: this.formatLocalDate(new Date()),
+          fetchedAt: Date.now(),
+          res: res.dayDrawerStatus
+        };
         this.updateHubStatusUI(res.dayDrawerStatus);
       }
       return;
@@ -373,9 +398,21 @@ const FinanceModule = {
       (this.branches[0] && this.branches[0].branchId) || 'B01';
     const businessDate = document.getElementById('financeDayDateInput')?.value || this.formatLocalDate(new Date());
 
-    UI.showLoading('กำลังตรวจสอบสถานะวันทำการและลิ้นชัก...');
-    const res = await Api.call('finance:dayStatus', { branchId, businessDate });
-    UI.hideLoading();
+    let res = null;
+    if (
+      this._initDayStatusMeta &&
+      this._initDayStatusMeta.branchId === branchId &&
+      this._initDayStatusMeta.businessDate === businessDate &&
+      (Date.now() - this._initDayStatusMeta.fetchedAt) < 10000
+    ) {
+      res = this._initDayStatusMeta.res;
+      this._initDayStatusMeta = null;
+    } else {
+      this._initDayStatusMeta = null;
+      UI.showLoading('กำลังตรวจสอบสถานะวันทำการและลิ้นชัก...');
+      res = await Api.call('finance:dayStatus', { branchId, businessDate });
+      UI.hideLoading();
+    }
 
     if (!res || !res.ok) {
       UI.showToast(res && res.error ? res.error : 'ไม่สามารถโหลดสถานะวันทำการได้', 'error');
@@ -608,8 +645,7 @@ const FinanceModule = {
 
     if (res && res.ok) {
       UI.showToast(`เปิดวันทำการ ${businessDate} เรียบร้อยแล้ว (รหัส: ${res.day.dayId})`, 'success');
-      await this.loadDayStatus();
-      await this.loadBusinessDaysHistory();
+      await Promise.all([this.loadDayStatus(), this.loadBusinessDaysHistory()]);
     } else {
       UI.showToast(res && res.error ? res.error : 'ไม่สามารถเปิดวันทำการได้', 'error');
     }
@@ -654,8 +690,7 @@ const FinanceModule = {
     if (res && res.ok && res.zReport) {
       const closedDayId = (res.day && res.day.dayId) || res.dayId || activeDay.dayId;
       UI.showToast(`ปิดวันทำการ ${closedDayId} เรียบร้อยแล้ว!`, 'success');
-      await this.loadDayStatus();
-      await this.loadBusinessDaysHistory();
+      await Promise.all([this.loadDayStatus(), this.loadBusinessDaysHistory()]);
       this.renderZReportModal(res.zReport);
     } else {
       UI.showToast(res && res.error ? res.error : 'ไม่สามารถปิดวันทำการได้', 'error');
@@ -1055,6 +1090,7 @@ const FinanceModule = {
         </tr>
       `;
     }).join('');
+    this.renderTxnsPagination(total, this.txnsPage, totalPages);
   },
 
   renderExpenseCategoryTable(catData) {
@@ -1091,6 +1127,7 @@ const FinanceModule = {
         </tr>
       `;
     }).join('');
+    this.renderTxnsPagination(total, this.txnsPage, totalPages);
   },
 
   exportDailyFlowCsv() {
@@ -1134,6 +1171,7 @@ const FinanceModule = {
     const res = await Api.call('finance:txns', { startDate, endDate, branchId, type, payMethod, search });
     if (res && res.ok && res.data) {
       this.cachedTxns = res.data.txns || [];
+      this.txnsPage = 1;
       this.renderTxnsSummary(res.data.summary);
       this.renderTxnsTable(this.cachedTxns);
     } else {
@@ -1157,16 +1195,60 @@ const FinanceModule = {
     if (elCount) elCount.textContent = `แสดง ${(sum.validCount || 0).toLocaleString()} รายการ`;
   },
 
+  setTxnsPage(page) {
+    this.txnsPage = Math.max(1, page);
+    this.renderTxnsTable(this.cachedTxns || []);
+  },
+
+  renderTxnsPagination(total, page, totalPages) {
+    const tbody = document.getElementById('financeTxnsTableBody');
+    if (!tbody) return;
+    let pagEl = document.getElementById('financeTxnsPagination');
+    if (!pagEl) {
+      const tableWrap = tbody.closest('.overflow-x-auto') || tbody.closest('table');
+      if (!tableWrap || !tableWrap.parentNode) return;
+      pagEl = document.createElement('div');
+      pagEl.id = 'financeTxnsPagination';
+      pagEl.className = 'flex items-center justify-between pt-3 text-xs text-slate-500';
+      tableWrap.parentNode.insertBefore(pagEl, tableWrap.nextSibling);
+    }
+    if (total === 0) {
+      pagEl.innerHTML = '';
+      return;
+    }
+    const pageSize = this.txnsPageSize || 50;
+    const prevDisabled = page <= 1 ? 'disabled class="px-3 py-1 rounded-lg border border-slate-200 text-slate-300 cursor-not-allowed"' : 'class="px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"';
+    const nextDisabled = page >= totalPages ? 'disabled class="px-3 py-1 rounded-lg border border-slate-200 text-slate-300 cursor-not-allowed"' : 'class="px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"';
+    pagEl.innerHTML = `
+      <span>แสดง ${((page - 1) * pageSize) + 1}-${Math.min(page * pageSize, total)} จาก ${total.toLocaleString()} รายการ</span>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="FinanceModule.setTxnsPage(${page - 1})" ${prevDisabled}>◀ ก่อนหน้า</button>
+        <span class="font-bold text-slate-700">หน้า ${page} / ${totalPages}</span>
+        <button type="button" onclick="FinanceModule.setTxnsPage(${page + 1})" ${nextDisabled}>ถัดไป ▶</button>
+      </div>
+    `;
+  },
+
   renderTxnsTable(txns = []) {
     const tbody = document.getElementById('financeTxnsTableBody');
     if (!tbody) return;
 
-    if (txns.length === 0) {
+    const total = txns.length;
+    const pageSize = this.txnsPageSize || 50;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    if (this.txnsPage > totalPages) this.txnsPage = totalPages;
+    if (this.txnsPage < 1) this.txnsPage = 1;
+
+    if (total === 0) {
       tbody.innerHTML = `<tr><td colspan="9" class="text-center py-10 text-slate-400">ไม่พบรายการรายรับ-รายจ่ายตามเงื่อนไขที่เลือก</td></tr>`;
+      this.renderTxnsPagination(0, 1, 1);
       return;
     }
 
-    tbody.innerHTML = txns.map(t => {
+    const startIdx = (this.txnsPage - 1) * pageSize;
+    const pageTxns = txns.slice(startIdx, startIdx + pageSize);
+
+    tbody.innerHTML = pageTxns.map(t => {
       const isVoid = t.status === 'VOID';
       const isExpense = t.type === 'EXPENSE';
       const typeBadge = isExpense
@@ -1208,6 +1290,7 @@ const FinanceModule = {
         </tr>
       `;
     }).join('');
+    this.renderTxnsPagination(total, this.txnsPage, totalPages);
   },
 
   openCreateTxnModal(defaultType = 'EXPENSE') {
@@ -1707,6 +1790,7 @@ const FinanceModule = {
         </tr>
       `;
     }).join('');
+    this.renderTxnsPagination(total, this.txnsPage, totalPages);
   },
 
   openClosingDetail(closingId) {

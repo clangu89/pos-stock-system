@@ -40,14 +40,50 @@ const SCRIPT_CACHE_KEYS = {
   BRANCHES: 'cache_table_branches',
   RECEIPT_TEXTS: 'cache_table_receipt_texts',
   CONFIG: 'cache_table_config',
-  ROLES: 'cache_table_roles'
+  ROLES: 'cache_table_roles',
+  CATEGORIES: 'cache_table_categories',
+  UNITS: 'cache_table_units',
+  PRINT_PROFILES: 'cache_table_print_profiles'
 };
+
+const TABLE_SCRIPT_CACHE_MAP = {
+  [SHEETS.PRODUCTS]: SCRIPT_CACHE_KEYS.PRODUCTS,
+  [SHEETS.BRANCHES]: SCRIPT_CACHE_KEYS.BRANCHES,
+  [SHEETS.RECEIPT_TEXTS]: SCRIPT_CACHE_KEYS.RECEIPT_TEXTS,
+  [SHEETS.ROLES]: SCRIPT_CACHE_KEYS.ROLES,
+  [SHEETS.CATEGORIES]: SCRIPT_CACHE_KEYS.CATEGORIES,
+  [SHEETS.UNITS]: SCRIPT_CACHE_KEYS.UNITS,
+  [SHEETS.PRINT_PROFILES]: SCRIPT_CACHE_KEYS.PRINT_PROFILES
+};
+
+const CACHE_CHUNK_SIZE = 80000;
+const CACHE_CHUNK_THRESHOLD = 90000;
 
 function getScriptCacheJson_(key) {
   try {
     if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return null;
-    const str = CacheService.getScriptCache().get(key);
-    return str ? JSON.parse(str) : null;
+    const cache = CacheService.getScriptCache();
+    const str = cache.get(key);
+    if (!str) return null;
+    const parsed = JSON.parse(str);
+    if (parsed && parsed.__chunked === true && typeof parsed.count === 'number') {
+      const chunkKeys = [];
+      for (let i = 0; i < parsed.count; i++) {
+        chunkKeys.push(key + '__chunk_' + i);
+      }
+      let parts;
+      if (typeof cache.getAll === 'function') {
+        const map = cache.getAll(chunkKeys);
+        parts = chunkKeys.map(k => map[k]);
+      } else {
+        parts = chunkKeys.map(k => cache.get(k));
+      }
+      for (let i = 0; i < parts.length; i++) {
+        if (!parts[i]) return null;
+      }
+      return JSON.parse(parts.join(''));
+    }
+    return parsed;
   } catch (e) {
     return null;
   }
@@ -56,9 +92,23 @@ function getScriptCacheJson_(key) {
 function setScriptCacheJson_(key, obj, ttlSeconds) {
   try {
     if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return;
+    const cache = CacheService.getScriptCache();
+    const ttl = ttlSeconds || 1800;
     const str = JSON.stringify(obj);
-    if (str.length < 95000) {
-      CacheService.getScriptCache().put(key, str, ttlSeconds || 1800);
+    if (str.length < CACHE_CHUNK_THRESHOLD) {
+      cache.put(key, str, ttl);
+      return;
+    }
+    const count = Math.ceil(str.length / CACHE_CHUNK_SIZE);
+    const batch = {};
+    batch[key] = JSON.stringify({ __chunked: true, count: count });
+    for (let i = 0; i < count; i++) {
+      batch[key + '__chunk_' + i] = str.slice(i * CACHE_CHUNK_SIZE, (i + 1) * CACHE_CHUNK_SIZE);
+    }
+    if (typeof cache.putAll === 'function') {
+      cache.putAll(batch, ttl);
+    } else {
+      Object.keys(batch).forEach(k => cache.put(k, batch[k], ttl));
     }
   } catch (e) {}
 }
@@ -66,7 +116,20 @@ function setScriptCacheJson_(key, obj, ttlSeconds) {
 function removeScriptCacheKey_(key) {
   try {
     if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return;
-    CacheService.getScriptCache().remove(key);
+    const cache = CacheService.getScriptCache();
+    const raw = cache.get(key);
+    if (raw && raw.indexOf('"__chunked":true') >= 0) {
+      try {
+        const meta = JSON.parse(raw);
+        if (meta && meta.__chunked && meta.count > 0) {
+          const chunkKeys = [];
+          for (let i = 0; i < meta.count; i++) chunkKeys.push(key + '__chunk_' + i);
+          if (typeof cache.removeAll === 'function') cache.removeAll(chunkKeys);
+          else chunkKeys.forEach(k => cache.remove(k));
+        }
+      } catch (e) {}
+    }
+    cache.remove(key);
   } catch (e) {}
 }
 
@@ -128,6 +191,22 @@ function getSheetHeaders_(sheetName, sheet) {
 
 function ensureSheetColumns_(sheetName, requiredColumns) {
   if (!requiredColumns || requiredColumns.length === 0) return;
+  const flagKey = 'schema_col_' + sheetName;
+  let cachedCols = [];
+  let cache = null;
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      cache = CacheService.getScriptCache();
+      const raw = cache.get(flagKey);
+      if (raw) {
+        cachedCols = raw.split(',').filter(Boolean);
+        if (requiredColumns.every(col => cachedCols.indexOf(col) >= 0)) {
+          return;
+        }
+      }
+    }
+  } catch (e) {}
+
   const sheet = getSheet(sheetName);
   const headers = getSheetHeaders_(sheetName, sheet);
   const missing = requiredColumns.filter(col => !headers.includes(col));
@@ -139,31 +218,21 @@ function ensureSheetColumns_(sheetName, requiredColumns) {
     } catch (e) {}
     delete _headersCache[sheetName];
   }
+
+  if (cache) {
+    try {
+      const merged = Array.from(new Set(cachedCols.concat(requiredColumns)));
+      cache.put(flagKey, merged.join(','), 3600);
+    } catch (e) {}
+  }
 }
 
 function getTable(sheetName) {
   if (_tableCache[sheetName]) return _tableCache[sheetName];
 
-  if (sheetName === SHEETS.PRODUCTS) {
-    const cached = getScriptCacheJson_(SCRIPT_CACHE_KEYS.PRODUCTS);
-    if (cached) {
-      _tableCache[sheetName] = cached;
-      return cached;
-    }
-  } else if (sheetName === SHEETS.BRANCHES) {
-    const cached = getScriptCacheJson_(SCRIPT_CACHE_KEYS.BRANCHES);
-    if (cached) {
-      _tableCache[sheetName] = cached;
-      return cached;
-    }
-  } else if (sheetName === SHEETS.RECEIPT_TEXTS) {
-    const cached = getScriptCacheJson_(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS);
-    if (cached) {
-      _tableCache[sheetName] = cached;
-      return cached;
-    }
-  } else if (sheetName === SHEETS.ROLES) {
-    const cached = getScriptCacheJson_(SCRIPT_CACHE_KEYS.ROLES);
+  const cacheKey = TABLE_SCRIPT_CACHE_MAP[sheetName];
+  if (cacheKey) {
+    const cached = getScriptCacheJson_(cacheKey);
     if (cached) {
       _tableCache[sheetName] = cached;
       return cached;
@@ -191,12 +260,85 @@ function getTable(sheetName) {
   const result = { headers, rows };
   _tableCache[sheetName] = result;
 
-  if (sheetName === SHEETS.PRODUCTS) setScriptCacheJson_(SCRIPT_CACHE_KEYS.PRODUCTS, result);
-  else if (sheetName === SHEETS.BRANCHES) setScriptCacheJson_(SCRIPT_CACHE_KEYS.BRANCHES, result);
-  else if (sheetName === SHEETS.RECEIPT_TEXTS) setScriptCacheJson_(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS, result);
-  else if (sheetName === SHEETS.ROLES) setScriptCacheJson_(SCRIPT_CACHE_KEYS.ROLES, result);
+  if (cacheKey) {
+    setScriptCacheJson_(cacheKey, result);
+  }
 
   return result;
+}
+
+/**
+ * อ่านแถวล่าสุดแบบ Bottom-up tail-read (ลดการอ่านทั้งชีต)
+ */
+function getRecentRows_(sheetName, limit = 200) {
+  const sheet = getSheet(sheetName);
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return [];
+
+  const headers = getSheetHeaders_(sheetName, sheet);
+  if (!headers || headers.length === 0) return [];
+  const numRows = Math.min(limit, lastRow - 1);
+  if (numRows <= 0) return [];
+  const startRow = lastRow - numRows + 1;
+  const values = sheet.getRange(startRow, 1, numRows, headers.length).getValues();
+
+  const rows = [];
+  for (let i = 0; i < values.length; i++) {
+    const row = {};
+    for (let j = 0; j < headers.length; j++) {
+      row[headers[j]] = values[i][j];
+    }
+    row._rowIndex = startRow + i;
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * ค้นหาแถวจากค่าที่ตรงกันในคอลัมน์ด้วย TextFinder (และ fallback เป็น findRows สำหรับ MockSheet)
+ */
+function findRowsByText_(sheetName, colName, value) {
+  const strVal = String(value === undefined || value === null ? '' : value);
+  if (!strVal) return [];
+
+  if (_tableCache[sheetName]) {
+    return _tableCache[sheetName].rows.filter(r => String(r[colName]) === strVal);
+  }
+
+  const sheet = getSheet(sheetName);
+  if (typeof sheet.createTextFinder !== 'function') {
+    return findRows(sheetName, r => String(r[colName]) === strVal);
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return [];
+
+  const headers = getSheetHeaders_(sheetName, sheet);
+  const colIdx = headers.indexOf(colName);
+  if (colIdx < 0) return [];
+
+  const matches = sheet.getRange(2, colIdx + 1, lastRow - 1, 1)
+    .createTextFinder(strVal)
+    .matchEntireCell(true)
+    .findAll();
+
+  if (!matches || matches.length === 0) return [];
+
+  const seenRows = {};
+  const rows = [];
+  for (let i = 0; i < matches.length; i++) {
+    const rowIdx = matches[i].getRow();
+    if (seenRows[rowIdx]) continue;
+    seenRows[rowIdx] = true;
+    const rowVals = sheet.getRange(rowIdx, 1, 1, headers.length).getValues()[0];
+    const row = {};
+    for (let j = 0; j < headers.length; j++) {
+      row[headers[j]] = rowVals[j];
+    }
+    row._rowIndex = rowIdx;
+    rows.push(row);
+  }
+  return rows;
 }
 
 function findRows(sheetName, predicate) {
@@ -219,14 +361,9 @@ function invalidateSheetCaches_(sheetName) {
   if (sheetName === SHEETS.CONFIG) {
     _configCache = null;
     removeScriptCacheKey_(SCRIPT_CACHE_KEYS.CONFIG);
-  } else if (sheetName === SHEETS.PRODUCTS) {
-    removeScriptCacheKey_(SCRIPT_CACHE_KEYS.PRODUCTS);
-  } else if (sheetName === SHEETS.BRANCHES) {
-    removeScriptCacheKey_(SCRIPT_CACHE_KEYS.BRANCHES);
-  } else if (sheetName === SHEETS.RECEIPT_TEXTS) {
-    removeScriptCacheKey_(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS);
-  } else if (sheetName === SHEETS.ROLES) {
-    removeScriptCacheKey_(SCRIPT_CACHE_KEYS.ROLES);
+  } else {
+    const cacheKey = TABLE_SCRIPT_CACHE_MAP[sheetName];
+    if (cacheKey) removeScriptCacheKey_(cacheKey);
   }
 }
 
@@ -351,9 +488,25 @@ function round2_(n) {
  * จนเลข 0 นำหน้า (เลขผู้เสียภาษี / เบอร์โทร) หาย
  */
 function setTextColumns_(sheetName, headerNames) {
+  if (!headerNames || headerNames.length === 0) return;
+  const flagKey = 'text_col_' + sheetName;
+  let cachedCols = [];
+  let cache = null;
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      cache = CacheService.getScriptCache();
+      const raw = cache.get(flagKey);
+      if (raw) {
+        cachedCols = raw.split(',').filter(Boolean);
+        if (headerNames.every(h => cachedCols.indexOf(h) >= 0)) {
+          return;
+        }
+      }
+    }
+  } catch (e) {}
+
   const sheet = getSheet(sheetName);
-  const lastCol = Math.max(1, sheet.getLastColumn());
-  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+  const headers = getSheetHeaders_(sheetName, sheet);
   const maxRows = typeof sheet.getMaxRows === 'function' ? sheet.getMaxRows() : Math.max(sheet.getLastRow(), 1000);
   headerNames.forEach(h => {
     const idx = headers.indexOf(h);
@@ -361,6 +514,13 @@ function setTextColumns_(sheetName, headerNames) {
       sheet.getRange(1, idx + 1, maxRows, 1).setNumberFormat('@');
     }
   });
+
+  if (cache) {
+    try {
+      const merged = Array.from(new Set(cachedCols.concat(headerNames)));
+      cache.put(flagKey, merged.join(','), 3600);
+    } catch (e) {}
+  }
 }
 
 /**

@@ -9,23 +9,28 @@ function getDailySalesReport(startDateStr, endDateStr, branchId = '') {
   const start = startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date(Date.now() - 30 * 86400000);
   const end = endDateStr ? new Date(endDateStr + 'T23:59:59') : new Date();
 
-  // Filter valid sales
-  const inRange = (s) => {
-    if (branchId && s.branchId !== branchId) return false;
-    const sDate = new Date(s.ts);
-    return sDate >= start && sDate <= end;
-  };
-  const validSales = salesTable.rows.filter(s => s.status !== 'VOID' && inRange(s));
-
-  // บิลที่ยกเลิก (แสดงแยกเพื่อให้เทียบกับใบเสร็จได้ครบทุกใบ ไม่นับรวมในยอดขายสุทธิ)
-  const voidSales = salesTable.rows.filter(s => s.status === 'VOID' && inRange(s));
+  // Single-pass filter for valid & void sales
+  const validSales = [];
+  const validReceiptNos = new Set();
+  let voidBills = 0;
   let voidAmount = 0;
-  for (let i = 0; i < voidSales.length; i++) {
-    voidAmount += parseFloat(voidSales[i].total) || 0;
+
+  for (let i = 0; i < salesTable.rows.length; i++) {
+    const s = salesTable.rows[i];
+    if (branchId && s.branchId !== branchId) continue;
+    const sDate = new Date(s.ts);
+    if (sDate < start || sDate > end) continue;
+
+    if (s.status === 'VOID') {
+      voidBills++;
+      voidAmount += parseFloat(s.total) || 0;
+    } else {
+      validSales.push(s);
+      validReceiptNos.add(s.receiptNo);
+    }
   }
 
   // Map receipt costs from items
-  const validReceiptNos = new Set(validSales.map(s => s.receiptNo));
   const receiptCostMap = {};
   for (let i = 0; i < itemsTable.rows.length; i++) {
     const it = itemsTable.rows[i];
@@ -100,9 +105,9 @@ function getDailySalesReport(startDateStr, endDateStr, branchId = '') {
       totalDiscount: round2_(overallDiscount),
       cashSales: round2_(cashTotal),
       transferSales: round2_(transferTotal),
-      voidBills: voidSales.length,
+      voidBills: voidBills,
       voidAmount: round2_(voidAmount),
-      grossBills: validSales.length + voidSales.length
+      grossBills: validSales.length + voidBills
     },
     dailyList: daysList
   };
@@ -216,8 +221,10 @@ function getStockValuationReport(branchId = '') {
  * ดึงรายการใบเสร็จรับเงินตามเงื่อนไข พร้อมข้อมูลสรุปยอด สำหรับหน้าจอตรวจสอบและพิมพ์ซ้ำ
  */
 function getReceiptsList(startDateStr, endDateStr, branchId = '', status = '', payMethod = '', search = '', limit = 100) {
-  const salesTable = getTable(SHEETS.SALES);
-  const rows = salesTable.rows || [];
+  const maxLimit = Math.max(1, parseInt(limit, 10) || 100);
+  const rows = (!startDateStr && typeof getRecentRows_ === 'function')
+    ? getRecentRows_(SHEETS.SALES, Math.max(300, maxLimit))
+    : (getTable(SHEETS.SALES).rows || []);
 
   const start = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
   const end = endDateStr ? new Date(endDateStr + 'T23:59:59') : null;
@@ -281,7 +288,6 @@ function getReceiptsList(startDateStr, endDateStr, branchId = '', status = '', p
   });
 
   const totalBills = matched.length;
-  const maxLimit = Math.max(1, parseInt(limit, 10) || 100);
   const receipts = matched.slice(0, maxLimit);
 
   return {

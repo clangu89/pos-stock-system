@@ -45,8 +45,8 @@ function routeAction(action, token, data, reqContext) {
   }
 
   if (action === 'setup') {
-    const usersTable = getTable(SHEETS.USERS);
-    if (usersTable.rows.length > 0) {
+    const usersSheet = getSheet(SHEETS.USERS);
+    if (usersSheet.getLastRow() > 1) {
       const session = verifySession(token);
       if (!session || !hasPermission(session, 'admin', 'config')) {
         return {
@@ -154,6 +154,17 @@ function routeAction(action, token, data, reqContext) {
     return { ok: true, movements: getStockCard(data.sku, data.branchId, data.limit) };
   }
 
+  if (action === 'stock:init') {
+    const branchId = data.branchId || session.activeBranchId || (session.branchIds && session.branchIds[0]) || 'B01';
+    return {
+      ok: true,
+      products: getProductsWithStock(branchId),
+      categories: getCategories(),
+      units: getUnits(),
+      branches: getBranchesList()
+    };
+  }
+
   // --- Sales Operations ---
   if (action === 'sales:checkout') {
     requireAuth(token, 'sales', 'create');
@@ -179,6 +190,17 @@ function routeAction(action, token, data, reqContext) {
   }
 
   // --- Reports ---
+  if (action === 'reports:init') {
+    requireAuth(token, 'reports', 'view');
+    const branchId = data.branchId || '';
+    return {
+      ok: true,
+      branches: getBranchesList(),
+      daily: getDailySalesReport(data.startDate, data.endDate, branchId),
+      topSelling: getTopSellingReport(data.startDate, data.endDate, branchId, data.limit)
+    };
+  }
+
   if (action === 'reports:daily') {
     requireAuth(token, 'reports', 'view');
     return { ok: true, data: getDailySalesReport(data.startDate, data.endDate, data.branchId) };
@@ -338,6 +360,19 @@ function routeAction(action, token, data, reqContext) {
   }
 
   // --- Admin Operations ---
+  if (action === 'admin:init') {
+    return {
+      ok: true,
+      users: hasPermission(session, 'admin', 'users') ? getUsersList() : [],
+      roles: hasPermission(session, 'admin', 'roles') ? getRolesList() : [],
+      branches: getBranchesList(),
+      configs: getAllConfigs(),
+      printProfiles: getPrintProfilesList(),
+      categories: getCategories(),
+      units: getUnits()
+    };
+  }
+
   if (action === 'admin:users') {
     requireAuth(token, 'admin', 'users');
     return { ok: true, users: getUsersList() };

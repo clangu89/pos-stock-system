@@ -21,6 +21,11 @@ const SalesModule = {
   currentSuggestions: [],
   activeSuggestionIndex: -1,
   isDropdownOpen: false,
+  _searchDebounceTimer: null,
+  _lastLoadedAt: 0,
+  _lastLoadedBranchId: '',
+  _lastLoadedStationId: '',
+  selectedVoidReceiptItems: [],
 
   async activate() {
     this.activeBranchId = localStorage.getItem(CONFIG.STORAGE_KEYS.BRANCH_ID) || CONFIG.DEFAULT_BRANCH_ID;
@@ -34,7 +39,19 @@ const SalesModule = {
       searchInput.value = '';
     }
     this.searchQuery = '';
-    await this.refreshData();
+
+    const isFresh = this.products.length > 0
+      && (Date.now() - (this._lastLoadedAt || 0)) < 60000
+      && this._lastLoadedBranchId === this.activeBranchId
+      && this._lastLoadedStationId === this.stationId;
+
+    if (isFresh) {
+      this.populateCategoryFilter();
+      this.refreshDayDrawerStatusSilent();
+    } else {
+      await this.refreshData();
+    }
+
     this.setupEventListeners();
     this.render();
     this.focusBarcodeInput();
@@ -52,6 +69,9 @@ const SalesModule = {
     if (res && res.ok) {
       this.products = res.products || [];
       this.categories = res.categories || [];
+      this._lastLoadedAt = Date.now();
+      this._lastLoadedBranchId = this.activeBranchId;
+      this._lastLoadedStationId = this.stationId;
       if (res.receiptTexts) {
         this.receiptStoreInfo = res.receiptTexts;
       }
@@ -235,7 +255,11 @@ const SalesModule = {
       });
 
       searchInput.addEventListener('input', e => {
-        this.updateRealtimeSearch(e.target.value);
+        const val = e.target.value;
+        if (this._searchDebounceTimer) clearTimeout(this._searchDebounceTimer);
+        this._searchDebounceTimer = setTimeout(() => {
+          this.updateRealtimeSearch(val);
+        }, 150);
       });
 
       searchInput.addEventListener('focus', () => {
@@ -611,6 +635,10 @@ const SalesModule = {
   },
 
   handleBarcodeScanOrSearch(code) {
+    if (this._searchDebounceTimer) {
+      clearTimeout(this._searchDebounceTimer);
+      this._searchDebounceTimer = null;
+    }
     const clean = (code || '').trim();
     if (!clean) return;
 
@@ -1141,8 +1169,15 @@ const SalesModule = {
         PrintManager.previewReceiptModal(res.sale, res.items, storeInfo, prof);
       }
 
-      // 4. Background refresh stock balances and day/drawer status
-      this.refreshProductsStockSilent();
+      // 4. Local stock decrement + background day/drawer status refresh
+      const soldItems = res.items || payload.items || [];
+      soldItems.forEach(item => {
+        const p = this.products.find(x => x.sku === item.sku);
+        if (p) {
+          p.stockQty = Math.max(0, (parseFloat(p.stockQty) || 0) - (parseFloat(item.qty) || 0));
+        }
+      });
+      this.renderProductGrid();
       this.refreshDayDrawerStatusSilent();
     } else {
       SoundManager.playErrorTone();
@@ -1371,6 +1406,7 @@ const SalesModule = {
     if (res && res.ok && res.receipt) {
       const sale = res.receipt.sale;
       const items = res.receipt.items || [];
+      this.selectedVoidReceiptItems = items;
       const isVoid = sale.status === 'VOID';
 
       if (statusBadge) {
@@ -1497,8 +1533,15 @@ const SalesModule = {
       SoundManager.announceVoid(receiptNo);
       UI.showToast(res.message || 'ยกเลิกใบเสร็จสำเร็จ (คืนสต๊อกเรียบร้อย)', 'success');
       
-      // Refresh background stock balances and day/drawer status
-      this.refreshProductsStockSilent();
+      // Local stock increment + background day/drawer status refresh
+      const voidItems = res.items || (res.receipt && res.receipt.items) || this.selectedVoidReceiptItems || [];
+      voidItems.forEach(item => {
+        const p = this.products.find(x => x.sku === item.sku);
+        if (p) {
+          p.stockQty = (parseFloat(p.stockQty) || 0) + (parseFloat(item.qty) || 0);
+        }
+      });
+      this.renderProductGrid();
       this.refreshDayDrawerStatusSilent();
 
       // Reload today's receipts in modal and show voided status
@@ -1632,11 +1675,24 @@ const SalesModule = {
 
   async openDrawerModal() {
     UI.showLoading('กำลังตรวจสอบสถานะลิ้นชัก...');
-    const res = await Api.call('finance:dayStatus', {
-      branchId: this.activeBranchId,
-      stationId: this.stationId
-    });
-    UI.hideLoading();
+    const knownOpenDrawer = this.dayDrawerStatus && this.dayDrawerStatus.activeDrawer && this.dayDrawerStatus.activeDrawer.status === 'OPEN'
+      ? this.dayDrawerStatus.activeDrawer
+      : null;
+
+    let res;
+    let prev = null;
+    try {
+      if (knownOpenDrawer) {
+        [res, prev] = await Promise.all([
+          Api.call('finance:dayStatus', { branchId: this.activeBranchId, stationId: this.stationId }),
+          Api.call('finance:drawerClosePreview', { drawerId: knownOpenDrawer.drawerId })
+        ]);
+      } else {
+        res = await Api.call('finance:dayStatus', { branchId: this.activeBranchId, stationId: this.stationId });
+      }
+    } finally {
+      UI.hideLoading();
+    }
 
     if (!res || !res.ok) {
       UI.showToast(res && res.error ? res.error : 'ไม่สามารถโหลดสถานะลิ้นชักได้', 'error');
@@ -1656,10 +1712,12 @@ const SalesModule = {
       if (stateUnopened) stateUnopened.classList.add('hidden');
       if (stateOpened) stateOpened.classList.remove('hidden');
 
-      // Fetch live closing preview
-      UI.showLoading('กำลังสรุปยอดเงินสดในลิ้นชัก...');
-      const prev = await Api.call('finance:drawerClosePreview', { drawerId: res.activeDrawer.drawerId });
-      UI.hideLoading();
+      // Fetch live closing preview only if not already fetched in parallel for the same drawerId
+      if (!prev || !prev.ok || (prev.drawer && prev.drawer.drawerId !== res.activeDrawer.drawerId)) {
+        UI.showLoading('กำลังสรุปยอดเงินสดในลิ้นชัก...');
+        prev = await Api.call('finance:drawerClosePreview', { drawerId: res.activeDrawer.drawerId });
+        UI.hideLoading();
+      }
 
       if (prev && prev.ok) {
         this.activeDrawerPreview = prev;
@@ -1821,10 +1879,33 @@ const SalesModule = {
 
     if (res && res.ok) {
       UI.showToast(`บันทึกรายการเคลื่อนไหวเงินสดเรียบร้อยแล้ว (฿${amount.toFixed(2)})`, 'success');
-      await this.openDrawerModal();
-      await this.refreshDayDrawerStatusSilent();
+      if (res.drawer && this.activeDrawerPreview) {
+        const d = res.drawer;
+        this.activeDrawerPreview.drawer = d;
+        const delta = pending.type === 'CASH_IN' ? amount : -amount;
+        const nextExpected = (this.activeDrawerPreview.expectedCash || 0) + delta;
+        this.activeDrawerPreview.expectedCash = nextExpected;
+        if (pending.type === 'CASH_IN') {
+          this.activeDrawerPreview.cashIn = (this.activeDrawerPreview.cashIn || 0) + amount;
+        } else if (pending.type === 'CASH_DROP') {
+          const curDrop = this.activeDrawerPreview.midShiftDrop !== undefined
+            ? this.activeDrawerPreview.midShiftDrop
+            : (this.activeDrawerPreview.cashDrop || 0);
+          this.activeDrawerPreview.midShiftDrop = curDrop + amount;
+        }
+        const expEl = document.getElementById('posActiveExpectedCash');
+        if (expEl) expEl.textContent = `฿${nextExpected.toFixed(2)}`;
+        const inEl = document.getElementById('posActiveCashIn');
+        if (inEl) inEl.textContent = `+฿${(this.activeDrawerPreview.cashIn || 0).toFixed(2)}`;
+        const dropEl = document.getElementById('posActiveCashDrop');
+        if (dropEl) dropEl.textContent = `-฿${parseFloat(this.activeDrawerPreview.midShiftDrop || 0).toFixed(2)}`;
+        const actualInp = document.getElementById('posDrawerActualCashInput');
+        if (actualInp) actualInp.value = nextExpected.toFixed(2);
+        this.recalculateDrawerVariance();
+      }
+      this.refreshDayDrawerStatusSilent();
       if (typeof FinanceModule !== 'undefined' && !document.getElementById('view_finance')?.classList.contains('hidden')) {
-        await FinanceModule.loadDayStatus();
+        FinanceModule.loadDayStatus();
       }
     } else {
       UI.showToast(res && res.error ? res.error : 'บันทึกรายการไม่สำเร็จ', 'error');

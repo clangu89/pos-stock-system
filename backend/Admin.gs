@@ -35,7 +35,8 @@ function saveUserAccount(userData, sessionUser) {
 
   if (userData.userId) {
     // Update existing user
-    updateRows(SHEETS.USERS, r => r.userId === userData.userId, r => {
+    const userRow = findRow(SHEETS.USERS, r => r.userId === userData.userId);
+    const applyUserPatch = r => {
       r.name = name;
       r.roleId = roleId;
       r.branchIds = Array.isArray(userData.branchIds) ? userData.branchIds.join(',') : (userData.branchIds || '');
@@ -50,7 +51,12 @@ function saveUserAccount(userData, sessionUser) {
         r.lockedUntil = '';
       }
       return r;
-    });
+    };
+    if (userRow && userRow._rowIndex) {
+      updateRowByIndex(SHEETS.USERS, userRow._rowIndex, applyUserPatch);
+    } else {
+      updateRows(SHEETS.USERS, r => r.userId === userData.userId, applyUserPatch);
+    }
     logAudit(sessionUser.userId, 'UPDATE_USER', 'Users', { userId: userData.userId, username });
     return { ok: true, message: 'แก้ไขข้อมูลผู้ใช้สำเร็จ' };
   } else {
@@ -120,12 +126,16 @@ function saveRolePermissions(roleData, sessionUser) {
 
   const existing = findRow(SHEETS.ROLES, r => r.roleId === roleId);
   if (existing) {
-    updateRows(SHEETS.ROLES, r => r.roleId === roleId, r => {
-      r.roleName = roleName;
-      r.description = roleData.description || '';
-      r.permissions = permJson;
-      return r;
-    });
+    const rolePatch = {
+      roleName: roleName,
+      description: roleData.description || '',
+      permissions: permJson
+    };
+    if (existing._rowIndex) {
+      updateRowByIndex(SHEETS.ROLES, existing._rowIndex, rolePatch);
+    } else {
+      updateRows(SHEETS.ROLES, r => r.roleId === roleId, r => Object.assign(r, rolePatch));
+    }
     logAudit(sessionUser.userId, 'UPDATE_ROLE', 'Roles', { roleId, roleName });
   } else {
     appendRow(SHEETS.ROLES, {
@@ -193,10 +203,11 @@ function saveBranchData(branchData, sessionUser) {
   };
 
   if (existing) {
-    updateRows(SHEETS.BRANCHES, r => r.branchId === branchId, r => {
-      Object.assign(r, record);
-      return r;
-    });
+    if (existing._rowIndex) {
+      updateRowByIndex(SHEETS.BRANCHES, existing._rowIndex, record);
+    } else {
+      updateRows(SHEETS.BRANCHES, r => r.branchId === branchId, r => Object.assign(r, record));
+    }
     logAudit(sessionUser.userId, 'UPDATE_BRANCH', 'Branches', { branchId, name });
   } else {
     record.createdAt = new Date().toISOString();
@@ -225,7 +236,9 @@ function deleteBranchData(branchId, sessionUser) {
 
   // Delete Protection Checks:
   // 1. Check Sales history
-  const sales = findRows(SHEETS.SALES, r => r.branchId === cleanId);
+  const sales = typeof findRowsByText_ === 'function'
+    ? findRowsByText_(SHEETS.SALES, 'branchId', cleanId)
+    : findRows(SHEETS.SALES, r => r.branchId === cleanId);
   if (sales.length > 0) {
     throw new Error(`ไม่สามารถลบสาขาได้เนื่องจากมีประวัติการขาย ${sales.length} รายการแล้ว กรุณาเลือกปิดการใช้งาน (Deactivate) แทน`);
   }
@@ -356,10 +369,11 @@ function savePrintProfileData(profileData, sessionUser) {
 
   const existing = findRow(SHEETS.PRINT_PROFILES, r => r.profileId === profileId);
   if (existing) {
-    updateRows(SHEETS.PRINT_PROFILES, r => r.profileId === profileId, r => {
-      Object.assign(r, record);
-      return r;
-    });
+    if (existing._rowIndex) {
+      updateRowByIndex(SHEETS.PRINT_PROFILES, existing._rowIndex, record);
+    } else {
+      updateRows(SHEETS.PRINT_PROFILES, r => r.profileId === profileId, r => Object.assign(r, record));
+    }
     logAudit(sessionUser.userId, 'UPDATE_PRINT_PROFILE', 'PrintProfiles', { profileId });
   } else {
     appendRow(SHEETS.PRINT_PROFILES, record);
@@ -370,6 +384,9 @@ function savePrintProfileData(profileData, sessionUser) {
 }
 
 function getAuditLogsList(limit = 100) {
-  const logs = getTable(SHEETS.AUDIT_LOG).rows;
-  return logs.reverse().slice(0, limit);
+  const maxLimit = Math.max(1, parseInt(limit, 10) || 100);
+  const logs = typeof getRecentRows_ === 'function'
+    ? getRecentRows_(SHEETS.AUDIT_LOG, Math.max(200, maxLimit))
+    : getTable(SHEETS.AUDIT_LOG).rows;
+  return logs.slice().reverse().slice(0, maxLimit);
 }

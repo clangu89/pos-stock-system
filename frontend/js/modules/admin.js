@@ -16,12 +16,63 @@ const AdminModule = {
   receiptTextsList: [],
   currentReceiptScope: 'DEFAULT',
   previewPaperWidth: 58,
+  _loadedAt: {},
+  _timers: {},
+
+  isFresh(key, ttlMs = 60000) {
+    return !!(this._loadedAt && this._loadedAt[key] && (Date.now() - this._loadedAt[key]) < ttlMs);
+  },
+
+  markFresh(key) {
+    if (!this._loadedAt) this._loadedAt = {};
+    this._loadedAt[key] = Date.now();
+  },
+
+  async ensureData(keys = []) {
+    const loaders = {
+      users: async () => {
+        const res = await Api.call('admin:users');
+        if (res && res.ok) { this.users = res.users || []; this.markFresh('users'); }
+      },
+      roles: async () => {
+        const res = await Api.call('admin:roles');
+        if (res && res.ok) { this.roles = res.roles || []; this.markFresh('roles'); }
+      },
+      branches: async () => {
+        const res = await Api.call('admin:branches');
+        if (res && res.ok) { this.branches = res.branches || []; this.markFresh('branches'); }
+      },
+      configs: async () => {
+        const res = await Api.call('admin:configs');
+        if (res && res.ok) { this.configs = res.configs || {}; this.markFresh('configs'); }
+      },
+      profiles: async () => {
+        const res = await Api.call('admin:printProfiles');
+        if (res && res.ok) { this.profiles = res.profiles || []; this.markFresh('profiles'); }
+      },
+      categories: async () => {
+        const res = await Api.call('admin:categories');
+        if (res && res.ok) { this.categories = res.categories || []; this.markFresh('categories'); }
+      },
+      units: async () => {
+        const res = await Api.call('admin:units');
+        if (res && res.ok) { this.units = res.units || []; this.markFresh('units'); }
+      },
+      products: async () => {
+        const res = await Api.call('products:list');
+        if (res && res.ok) { this.products = res.products || []; this.markFresh('products'); }
+      }
+    };
+
+    const needed = keys.filter(k => loaders[k] && !this.isFresh(k));
+    if (needed.length === 0) return;
+    await Promise.all(needed.map(k => loaders[k]()));
+  },
 
   async activate() {
     this.setupTabNavigation();
-    await this.loadAdminData();
     const savedTab = localStorage.getItem('pos_admin_active_tab') || 'users';
-    this.switchTab(savedTab);
+    await this.switchTab(savedTab);
     this.populateVoiceSettingsUI();
   },
 
@@ -34,7 +85,7 @@ const AdminModule = {
     });
   },
 
-  switchTab(tabName) {
+  async switchTab(tabName) {
     this.currentTab = tabName;
     try {
       localStorage.setItem('pos_admin_active_tab', tabName);
@@ -60,45 +111,45 @@ const AdminModule = {
     const target = document.getElementById(`adminTab_${tabName}`);
     if (target) target.classList.remove('hidden');
 
-    if (tabName === 'users') this.renderUsersTable();
-    else if (tabName === 'roles') this.renderRolesMatrix();
-    else if (tabName === 'branches') this.loadBranchesUI();
-    else if (tabName === 'receipt') this.renderReceiptSettings();
-    else if (tabName === 'receiptText') this.loadReceiptTextsUI();
-    else if (tabName === 'printer') this.renderPrinterSettings();
-    else if (tabName === 'voice') this.populateVoiceSettingsUI();
-    else if (tabName === 'constants') this.loadConstantsUI();
-    else if (tabName === 'categories') this.loadCategoriesUI();
-    else if (tabName === 'units') this.loadUnitsUI();
-    else if (tabName === 'audit') this.loadAuditLogs();
-    else if (tabName === 'backup') this.loadBackupUI();
-    else if (tabName === 'api') this.renderApiSettings();
+    if (tabName === 'users') {
+      await this.ensureData(['users', 'roles', 'branches']);
+      this.renderUsersTable();
+    } else if (tabName === 'roles') {
+      await this.ensureData(['roles']);
+      this.renderRolesMatrix();
+    } else if (tabName === 'branches') {
+      await this.ensureData(['branches']);
+      this.loadBranchesUI();
+    } else if (tabName === 'receipt') {
+      await this.ensureData(['configs', 'branches']);
+      this.renderReceiptSettings();
+    } else if (tabName === 'receiptText') {
+      await this.ensureData(['branches']);
+      this.loadReceiptTextsUI();
+    } else if (tabName === 'printer') {
+      await this.ensureData(['profiles']);
+      this.renderPrinterSettings();
+    } else if (tabName === 'voice') {
+      await this.ensureData(['configs']);
+      this.populateVoiceSettingsUI();
+    } else if (tabName === 'constants') {
+      this.loadConstantsUI();
+    } else if (tabName === 'categories') {
+      this.loadCategoriesUI();
+    } else if (tabName === 'units') {
+      this.loadUnitsUI();
+    } else if (tabName === 'audit') {
+      this.loadAuditLogs();
+    } else if (tabName === 'backup') {
+      this.loadBackupUI();
+    } else if (tabName === 'api') {
+      this.renderApiSettings();
+    }
   },
 
   async loadAdminData() {
-    UI.showLoading('กำลังโหลดข้อมูลระบบผู้ดูแล...');
-    const [uRes, rRes, bRes, cRes, pRes, catRes, unitRes, prodRes] = await Promise.all([
-      Api.call('admin:users'),
-      Api.call('admin:roles'),
-      Api.call('admin:branches'),
-      Api.call('admin:configs'),
-      Api.call('admin:printProfiles'),
-      Api.call('admin:categories'),
-      Api.call('admin:units'),
-      Api.call('products:list')
-    ]);
-    UI.hideLoading();
-
-    if (uRes && uRes.ok) this.users = uRes.users || [];
-    if (rRes && rRes.ok) this.roles = rRes.roles || [];
-    if (bRes && bRes.ok) this.branches = bRes.branches || [];
-    if (cRes && cRes.ok) this.configs = cRes.configs || {};
-    if (pRes && pRes.ok) this.profiles = pRes.profiles || [];
-    if (catRes && catRes.ok) this.categories = catRes.categories || [];
-    if (unitRes && unitRes.ok) this.units = unitRes.units || [];
-    if (prodRes && prodRes.ok) this.products = prodRes.products || [];
-
-    this.renderUsersTable();
+    this._loadedAt = {};
+    await this.switchTab(this.currentTab || 'users');
   },
 
   // --- Users Management ---
@@ -250,19 +301,23 @@ const AdminModule = {
   },
 
   filterBranchesTable(query) {
-    const q = (query || '').trim().toLowerCase();
-    if (!q) {
-      this.renderBranchesTable();
-      return;
-    }
-    const filtered = this.branches.filter(b =>
-      (b.branchId && b.branchId.toLowerCase().includes(q)) ||
-      (b.code && b.code.toLowerCase().includes(q)) ||
-      (b.name && b.name.toLowerCase().includes(q)) ||
-      (b.phone && b.phone.toLowerCase().includes(q)) ||
-      (b.address && b.address.toLowerCase().includes(q))
-    );
-    this.renderBranchesTable(filtered);
+    if (this._timers && this._timers.branches) clearTimeout(this._timers.branches);
+    if (!this._timers) this._timers = {};
+    this._timers.branches = setTimeout(() => {
+      const q = (query || '').trim().toLowerCase();
+      if (!q) {
+        this.renderBranchesTable();
+        return;
+      }
+      const filtered = this.branches.filter(b =>
+        (b.branchId && b.branchId.toLowerCase().includes(q)) ||
+        (b.code && b.code.toLowerCase().includes(q)) ||
+        (b.name && b.name.toLowerCase().includes(q)) ||
+        (b.phone && b.phone.toLowerCase().includes(q)) ||
+        (b.address && b.address.toLowerCase().includes(q))
+      );
+      this.renderBranchesTable(filtered);
+    }, 150);
   },
 
   renderBranchesTable(listToRender) {
@@ -724,7 +779,7 @@ const AdminModule = {
     document.getElementById('receiptTextShowCashierCheck').checked = getBool('showCashier', true);
     document.getElementById('receiptTextShowBranchCheck').checked = getBool('showBranch', true);
 
-    this.updateReceiptTextPreview();
+    this.updateReceiptTextPreview(true);
   },
 
   // ดึงค่าข้อความใบเสร็จจากฟอร์ม -> รูปแบบ store เดียวกับที่ Backend ส่งให้ตอนพิมพ์จริง
@@ -779,7 +834,13 @@ const AdminModule = {
     return { sale, items };
   },
 
-  updateReceiptTextPreview() {
+  updateReceiptTextPreview(immediate = false) {
+    if (!immediate) {
+      if (this._timers && this._timers.receiptPreview) clearTimeout(this._timers.receiptPreview);
+      if (!this._timers) this._timers = {};
+      this._timers.receiptPreview = setTimeout(() => this.updateReceiptTextPreview(true), 200);
+      return;
+    }
     const card = document.getElementById('receiptLivePreviewCard');
     if (!card || typeof PrintManager === 'undefined') return;
 
@@ -812,7 +873,7 @@ const AdminModule = {
       if (btn58) btn58.className = 'px-2 py-0.5 rounded bg-white text-slate-900 shadow-xs';
       if (btn80) btn80.className = 'px-2 py-0.5 rounded text-slate-600 hover:text-slate-900';
     }
-    this.updateReceiptTextPreview();
+    this.updateReceiptTextPreview(true);
   },
 
   async saveReceiptTextSettings() {
@@ -1189,17 +1250,21 @@ const AdminModule = {
   },
 
   filterConfigsTable(query) {
-    const q = (query || '').trim().toLowerCase();
-    if (!q) {
-      this.renderConfigsTable();
-      return;
-    }
-    const filtered = (this.configsTable || []).filter(c =>
-      String(c.key).toLowerCase().includes(q) ||
-      String(c.value).toLowerCase().includes(q) ||
-      String(c.description || '').toLowerCase().includes(q)
-    );
-    this.renderConfigsTable(filtered);
+    if (this._timers && this._timers.configs) clearTimeout(this._timers.configs);
+    if (!this._timers) this._timers = {};
+    this._timers.configs = setTimeout(() => {
+      const q = (query || '').trim().toLowerCase();
+      if (!q) {
+        this.renderConfigsTable();
+        return;
+      }
+      const filtered = (this.configsTable || []).filter(c =>
+        String(c.key).toLowerCase().includes(q) ||
+        String(c.value).toLowerCase().includes(q) ||
+        String(c.description || '').toLowerCase().includes(q)
+      );
+      this.renderConfigsTable(filtered);
+    }, 150);
   },
 
   openConfigModal(key = '') {
@@ -1271,15 +1336,11 @@ const AdminModule = {
   // --- Product Categories Management ---
   async loadCategoriesUI() {
     UI.showLoading('กำลังโหลดหมวดหมู่สินค้า...');
-    const [catRes, prodRes] = await Promise.all([
-      Api.call('admin:categories'),
-      Api.call('products:list')
-    ]);
-    UI.hideLoading();
-
-    if (catRes && catRes.ok) this.categories = catRes.categories || [];
-    if (prodRes && prodRes.ok) this.products = prodRes.products || [];
-
+    try {
+      await this.ensureData(['categories', 'products']);
+    } finally {
+      UI.hideLoading();
+    }
     this.renderCategoriesTable();
   },
 
@@ -1329,16 +1390,20 @@ const AdminModule = {
   },
 
   filterCategoriesTable(query) {
-    const q = (query || '').trim().toLowerCase();
-    if (!q) {
-      this.renderCategoriesTable();
-      return;
-    }
-    const filtered = (this.categories || []).filter(c =>
-      String(c.categoryId).toLowerCase().includes(q) ||
-      String(c.name).toLowerCase().includes(q)
-    );
-    this.renderCategoriesTable(filtered);
+    if (this._timers && this._timers.categories) clearTimeout(this._timers.categories);
+    if (!this._timers) this._timers = {};
+    this._timers.categories = setTimeout(() => {
+      const q = (query || '').trim().toLowerCase();
+      if (!q) {
+        this.renderCategoriesTable();
+        return;
+      }
+      const filtered = (this.categories || []).filter(c =>
+        String(c.categoryId).toLowerCase().includes(q) ||
+        String(c.name).toLowerCase().includes(q)
+      );
+      this.renderCategoriesTable(filtered);
+    }, 150);
   },
 
   openCategoryModal(catId = '') {
@@ -1396,7 +1461,11 @@ const AdminModule = {
       UI.showToast('บันทึกหมวดหมู่สินค้าสำเร็จ', 'success');
       SoundManager.playSuccessChime();
 
-      await this.loadCategoriesUI();
+      const saved = res.category || { categoryId: res.categoryId || categoryId, name, color, sortOrder };
+      const idx = (this.categories || []).findIndex(c => c.categoryId === saved.categoryId);
+      if (idx >= 0) this.categories[idx] = { ...this.categories[idx], ...saved };
+      else this.categories.push(saved);
+      this.renderCategoriesTable();
       this.syncCategoriesToModules();
     } else {
       UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
@@ -1417,7 +1486,8 @@ const AdminModule = {
 
     if (res && res.ok) {
       UI.showToast('ลบหมวดหมู่สินค้าสำเร็จ', 'success');
-      await this.loadCategoriesUI();
+      this.categories = (this.categories || []).filter(c => c.categoryId !== catId);
+      this.renderCategoriesTable();
       this.syncCategoriesToModules();
     } else {
       UI.showToast(`ไม่สามารถลบได้: ${res.error || res.message}`, 'error');
@@ -1438,15 +1508,11 @@ const AdminModule = {
   // --- Units of Measure Management ---
   async loadUnitsUI() {
     UI.showLoading('กำลังโหลดหน่วยนับสินค้า...');
-    const [unitRes, prodRes] = await Promise.all([
-      Api.call('admin:units'),
-      Api.call('products:list')
-    ]);
-    UI.hideLoading();
-
-    if (unitRes && unitRes.ok) this.units = unitRes.units || [];
-    if (prodRes && prodRes.ok) this.products = prodRes.products || [];
-
+    try {
+      await this.ensureData(['units', 'products']);
+    } finally {
+      UI.hideLoading();
+    }
     this.renderUnitsTable();
   },
 
@@ -1487,16 +1553,20 @@ const AdminModule = {
   },
 
   filterUnitsTable(query) {
-    const q = (query || '').trim().toLowerCase();
-    if (!q) {
-      this.renderUnitsTable();
-      return;
-    }
-    const filtered = (this.units || []).filter(u =>
-      String(u.unitId).toLowerCase().includes(q) ||
-      String(u.name).toLowerCase().includes(q)
-    );
-    this.renderUnitsTable(filtered);
+    if (this._timers && this._timers.units) clearTimeout(this._timers.units);
+    if (!this._timers) this._timers = {};
+    this._timers.units = setTimeout(() => {
+      const q = (query || '').trim().toLowerCase();
+      if (!q) {
+        this.renderUnitsTable();
+        return;
+      }
+      const filtered = (this.units || []).filter(u =>
+        String(u.unitId).toLowerCase().includes(q) ||
+        String(u.name).toLowerCase().includes(q)
+      );
+      this.renderUnitsTable(filtered);
+    }, 150);
   },
 
   openUnitModal(unitId = '') {
@@ -1537,7 +1607,11 @@ const AdminModule = {
       UI.showToast('บันทึกหน่วยนับสำเร็จ', 'success');
       SoundManager.playSuccessChime();
 
-      await this.loadUnitsUI();
+      const saved = res.unit || { unitId: res.unitId || unitId, name };
+      const idx = (this.units || []).findIndex(u => u.unitId === saved.unitId);
+      if (idx >= 0) this.units[idx] = { ...this.units[idx], ...saved };
+      else this.units.push(saved);
+      this.renderUnitsTable();
       this.syncUnitsToModules();
     } else {
       UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
@@ -1558,7 +1632,8 @@ const AdminModule = {
 
     if (res && res.ok) {
       UI.showToast('ลบหน่วยนับสำเร็จ', 'success');
-      await this.loadUnitsUI();
+      this.units = (this.units || []).filter(u => u.unitId !== unitId);
+      this.renderUnitsTable();
       this.syncUnitsToModules();
     } else {
       UI.showToast(`ไม่สามารถลบได้: ${res.error || res.message}`, 'error');

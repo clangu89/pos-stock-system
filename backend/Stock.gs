@@ -4,132 +4,111 @@
 
 function applyStockMovements(movements, userId = 'SYSTEM', options = {}) {
   if (!movements || movements.length === 0) return [];
-  const now = new Date().toISOString();
+  const opts = options || {};
+  const lock = (!opts.skipLock && typeof acquireScriptLock_ === 'function')
+    ? acquireScriptLock_(15000)
+    : null;
 
-  // Read StockBalance ONCE directly from sheet
-  const balanceSheet = getSheet(SHEETS.STOCK_BALANCE);
-  const dataRange = balanceSheet.getDataRange();
-  const rawValues = dataRange.getValues();
+  try {
+    const now = new Date().toISOString();
+    const stockTable = (opts.preloadedStockTable && Array.isArray(opts.preloadedStockTable.rows))
+      ? opts.preloadedStockTable
+      : getTable(SHEETS.STOCK_BALANCE);
 
-  const headers = rawValues.length > 0 ? rawValues[0].map(h => String(h).trim()) : [];
-  const branchCol = headers.indexOf('branchId');
-  const skuCol = headers.indexOf('sku');
-  const qtyCol = headers.indexOf('qty');
-  const updatedCol = headers.indexOf('updatedAt');
+    // Group current balances: key = branchId + '_' + sku
+    const balanceMap = {};
+    for (let i = 0; i < stockTable.rows.length; i++) {
+      const r = stockTable.rows[i];
+      const key = `${r.branchId}_${r.sku}`;
+      balanceMap[key] = {
+        qty: parseFloat(r.qty) || 0,
+        rowIndex: r._rowIndex || null
+      };
+    }
 
-  // Group current balances: key = branchId + '_' + sku
-  const balanceMap = {};
-  for (let i = 1; i < rawValues.length; i++) {
-    const bId = rawValues[i][branchCol];
-    const sSku = rawValues[i][skuCol];
-    const key = `${bId}_${sSku}`;
-    balanceMap[key] = {
-      qty: parseFloat(rawValues[i][qtyCol]) || 0,
-      rowIndex: i + 1
-    };
-  }
-
-  // Pre-validate stock availability in-memory if requested (avoids redundant StockBalance read)
-  if (options && options.checkAvailability) {
-    const nameMap = options.nameMap || {};
-    for (let i = 0; i < movements.length; i++) {
-      const m = movements[i];
-      const reqQty = parseFloat(m.qtyOut) || 0;
-      if (reqQty > 0) {
-        const key = `${m.branchId}_${m.sku}`;
-        const curr = balanceMap[key] ? balanceMap[key].qty : 0;
-        if (reqQty > curr) {
-          const itemName = nameMap[m.sku] || m.sku;
-          throw new Error(`สินค้า "${itemName}" มีสต๊อกคงเหลือไม่พอ (คงเหลือ ${curr}, ขอซื้อ ${reqQty})`);
+    // Pre-validate stock availability in-memory if requested (avoids redundant StockBalance read)
+    if (opts.checkAvailability) {
+      const nameMap = opts.nameMap || {};
+      for (let i = 0; i < movements.length; i++) {
+        const m = movements[i];
+        const reqQty = parseFloat(m.qtyOut) || 0;
+        if (reqQty > 0) {
+          const key = `${m.branchId}_${m.sku}`;
+          const curr = balanceMap[key] ? balanceMap[key].qty : 0;
+          if (reqQty > curr) {
+            const itemName = nameMap[m.sku] || m.sku;
+            throw new Error(`สินค้า "${itemName}" มีสต๊อกคงเหลือไม่พอ (คงเหลือ ${curr}, ขอซื้อ ${reqQty})`);
+          }
         }
       }
     }
-  }
 
-  const ledgerEntries = [];
-  const balanceAppends = [];
-  const touchedKeys = new Set();
+    const ledgerEntries = [];
+    const balanceAppends = [];
+    const touchedKeys = new Set();
 
-  for (let i = 0; i < movements.length; i++) {
-    const m = movements[i];
-    const key = `${m.branchId}_${m.sku}`;
-    touchedKeys.add(key);
-    const curr = balanceMap[key] ? balanceMap[key].qty : 0;
-    const qtyIn = parseFloat(m.qtyIn) || 0;
-    const qtyOut = parseFloat(m.qtyOut) || 0;
-    const newBalance = curr + qtyIn - qtyOut;
+    for (let i = 0; i < movements.length; i++) {
+      const m = movements[i];
+      const key = `${m.branchId}_${m.sku}`;
+      touchedKeys.add(key);
+      const curr = balanceMap[key] ? balanceMap[key].qty : 0;
+      const qtyIn = parseFloat(m.qtyIn) || 0;
+      const qtyOut = parseFloat(m.qtyOut) || 0;
+      const newBalance = curr + qtyIn - qtyOut;
 
-    balanceMap[key] = {
-      qty: newBalance,
-      rowIndex: balanceMap[key] ? balanceMap[key].rowIndex : null
-    };
+      balanceMap[key] = {
+        qty: newBalance,
+        rowIndex: balanceMap[key] ? balanceMap[key].rowIndex : null
+      };
 
-    const movId = 'MOV_' + Utilities.getUuid().substring(0, 8).toUpperCase();
-    ledgerEntries.push({
-      movId: movId,
-      ts: now,
-      branchId: m.branchId,
-      sku: m.sku,
-      type: m.type,
-      qtyIn: qtyIn,
-      qtyOut: qtyOut,
-      balanceAfter: newBalance,
-      refDoc: m.refDoc || '',
-      userId: userId,
-      note: m.note || ''
-    });
-  }
-
-  if (rawValues.length > 1) {
-    const headers = rawValues[0].map(h => String(h).trim());
-    const branchCol = headers.indexOf('branchId');
-    const skuCol = headers.indexOf('sku');
-    const qtyCol = headers.indexOf('qty');
-    const updatedCol = headers.indexOf('updatedAt');
-
-    let modified = false;
-    for (let r = 1; r < rawValues.length; r++) {
-      const bId = rawValues[r][branchCol];
-      const sSku = rawValues[r][skuCol];
-      const key = `${bId}_${sSku}`;
-      if (touchedKeys.has(key)) {
-        if (qtyCol >= 0) rawValues[r][qtyCol] = balanceMap[key].qty;
-        if (updatedCol >= 0) rawValues[r][updatedCol] = now;
-        modified = true;
-      }
-    }
-    if (modified) {
-      dataRange.setValues(rawValues);
-      delete _tableCache[SHEETS.STOCK_BALANCE];
-    }
-  }
-
-  // Handle new SKU appends for SKUs that were not previously in StockBalance
-  touchedKeys.forEach(key => {
-    const item = balanceMap[key];
-    if (!item || !item.rowIndex) {
-      const parts = key.split('_');
-      balanceAppends.push({
-        branchId: parts[0],
-        sku: parts.slice(1).join('_'),
-        qty: item ? item.qty : 0,
-        updatedAt: now
+      const movId = 'MOV_' + Utilities.getUuid().substring(0, 8).toUpperCase();
+      ledgerEntries.push({
+        movId: movId,
+        ts: now,
+        branchId: m.branchId,
+        sku: m.sku,
+        type: m.type,
+        qtyIn: qtyIn,
+        qtyOut: qtyOut,
+        balanceAfter: newBalance,
+        refDoc: m.refDoc || '',
+        userId: userId,
+        note: m.note || ''
       });
     }
-  });
 
-  if (balanceAppends.length > 0) {
-    appendRows(SHEETS.STOCK_BALANCE, balanceAppends);
+    // Update ONLY touched rows in StockBalance; queue new rows for append
+    touchedKeys.forEach(key => {
+      const item = balanceMap[key];
+      if (item && item.rowIndex) {
+        updateRowByIndex(SHEETS.STOCK_BALANCE, item.rowIndex, {
+          qty: item.qty,
+          updatedAt: now
+        });
+      } else {
+        const parts = key.split('_');
+        balanceAppends.push({
+          branchId: parts[0],
+          sku: parts.slice(1).join('_'),
+          qty: item ? item.qty : 0,
+          updatedAt: now
+        });
+      }
+    });
+
+    if (balanceAppends.length > 0) {
+      appendRows(SHEETS.STOCK_BALANCE, balanceAppends);
+    }
+
+    // Append movements to ledger
+    if (ledgerEntries.length > 0) {
+      appendRows(SHEETS.STOCK_MOVEMENTS, ledgerEntries);
+    }
+
+    return ledgerEntries;
+  } finally {
+    if (lock) lock.releaseLock();
   }
-
-  // Append movements to ledger
-  if (ledgerEntries.length > 0) {
-    appendRows(SHEETS.STOCK_MOVEMENTS, ledgerEntries);
-    delete _tableCache[SHEETS.STOCK_BALANCE];
-    delete _tableCache[SHEETS.STOCK_MOVEMENTS];
-  }
-
-  return ledgerEntries;
 }
 
 function receiveStock(payload, sessionUser) {
@@ -143,6 +122,14 @@ function receiveStock(payload, sessionUser) {
 
   const docNo = 'RCV-' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss');
   const movements = [];
+  const hasCostUpdates = items.some(it => it.costPrice && parseFloat(it.costPrice) > 0);
+  const productBySku = {};
+  if (hasCostUpdates) {
+    const prodRows = getTable(SHEETS.PRODUCTS).rows;
+    for (let i = 0; i < prodRows.length; i++) {
+      productBySku[prodRows[i].sku] = prodRows[i];
+    }
+  }
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -159,13 +146,15 @@ function receiveStock(payload, sessionUser) {
       note: note
     });
 
-    // Optionally update cost price on product
+    // Optionally update cost price on product via targeted row write
     if (item.costPrice && parseFloat(item.costPrice) > 0) {
-      updateRows(SHEETS.PRODUCTS, r => r.sku === item.sku, r => {
-        r.costPrice = parseFloat(item.costPrice);
-        r.updatedAt = new Date().toISOString();
-        return r;
-      });
+      const prod = productBySku[item.sku];
+      if (prod && prod._rowIndex) {
+        updateRowByIndex(SHEETS.PRODUCTS, prod._rowIndex, {
+          costPrice: parseFloat(item.costPrice),
+          updatedAt: new Date().toISOString()
+        });
+      }
     }
   }
 
@@ -197,49 +186,58 @@ function adjustStock(payload, sessionUser) {
   }
 
   const docNo = 'ADJ-' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss');
-  const currentBalances = getTable(SHEETS.STOCK_BALANCE).rows;
-  const balanceMap = {};
-  for (let i = 0; i < currentBalances.length; i++) {
-    const r = currentBalances[i];
-    if (r.branchId === branchId) {
-      balanceMap[r.sku] = parseFloat(r.qty) || 0;
-    }
-  }
-
+  const lock = typeof acquireScriptLock_ === 'function' ? acquireScriptLock_(15000) : null;
   const movements = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const actualQty = parseFloat(item.actualQty);
-    if (isNaN(actualQty)) continue;
+  try {
+    const stockTable = getTable(SHEETS.STOCK_BALANCE);
+    const currentBalances = stockTable.rows;
+    const balanceMap = {};
+    for (let i = 0; i < currentBalances.length; i++) {
+      const r = currentBalances[i];
+      if (r.branchId === branchId) {
+        balanceMap[r.sku] = parseFloat(r.qty) || 0;
+      }
+    }
 
-    const currQty = balanceMap[item.sku] !== undefined ? balanceMap[item.sku] : 0;
-    const diff = actualQty - currQty;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const actualQty = parseFloat(item.actualQty);
+      if (isNaN(actualQty)) continue;
 
-    if (diff > 0) {
-      movements.push({
-        branchId: branchId,
-        sku: item.sku,
-        type: 'ADJUST',
-        qtyIn: diff,
-        qtyOut: 0,
-        refDoc: docNo,
-        note: `นับได้จริง ${actualQty} (เดิม ${currQty}): ${item.note || note}`
-      });
-    } else if (diff < 0) {
-      movements.push({
-        branchId: branchId,
-        sku: item.sku,
-        type: 'ADJUST',
-        qtyIn: 0,
-        qtyOut: Math.abs(diff),
-        refDoc: docNo,
-        note: `นับได้จริง ${actualQty} (เดิม ${currQty}): ${item.note || note}`
+      const currQty = balanceMap[item.sku] !== undefined ? balanceMap[item.sku] : 0;
+      const diff = actualQty - currQty;
+
+      if (diff > 0) {
+        movements.push({
+          branchId: branchId,
+          sku: item.sku,
+          type: 'ADJUST',
+          qtyIn: diff,
+          qtyOut: 0,
+          refDoc: docNo,
+          note: `นับได้จริง ${actualQty} (เดิม ${currQty}): ${item.note || note}`
+        });
+      } else if (diff < 0) {
+        movements.push({
+          branchId: branchId,
+          sku: item.sku,
+          type: 'ADJUST',
+          qtyIn: 0,
+          qtyOut: Math.abs(diff),
+          refDoc: docNo,
+          note: `นับได้จริง ${actualQty} (เดิม ${currQty}): ${item.note || note}`
+        });
+      }
+    }
+
+    if (movements.length > 0) {
+      applyStockMovements(movements, sessionUser.userId, {
+        skipLock: true,
+        preloadedStockTable: stockTable
       });
     }
-  }
-
-  if (movements.length > 0) {
-    applyStockMovements(movements, sessionUser.userId);
+  } finally {
+    if (lock) lock.releaseLock();
   }
 
   appendRow(SHEETS.STOCK_DOCS, {
@@ -270,58 +268,67 @@ function transferStock(payload, sessionUser) {
 
   // Check sufficient balance at fromBranch
   const allowNegative = getConfig('ALLOW_NEGATIVE_STOCK', 'false') === 'true';
-  const currentBalances = getTable(SHEETS.STOCK_BALANCE).rows;
-  const fromBalanceMap = {};
-  for (let i = 0; i < currentBalances.length; i++) {
-    const r = currentBalances[i];
-    if (r.branchId === fromBranchId) {
-      fromBalanceMap[r.sku] = parseFloat(r.qty) || 0;
-    }
-  }
-
-  if (!allowNegative) {
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      const reqQty = parseFloat(it.qty) || 0;
-      const curr = fromBalanceMap[it.sku] || 0;
-      if (reqQty > curr) {
-        throw new Error(`สินค้า SKU ${it.sku} ในสาขาต้นทางมีไม่พอสำหรับโอนย้าย (มี ${curr}, ขอโอน ${reqQty})`);
+  const docNo = 'TRF-' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss');
+  const lock = typeof acquireScriptLock_ === 'function' ? acquireScriptLock_(15000) : null;
+  try {
+    const stockTable = getTable(SHEETS.STOCK_BALANCE);
+    const currentBalances = stockTable.rows;
+    const fromBalanceMap = {};
+    for (let i = 0; i < currentBalances.length; i++) {
+      const r = currentBalances[i];
+      if (r.branchId === fromBranchId) {
+        fromBalanceMap[r.sku] = parseFloat(r.qty) || 0;
       }
     }
-  }
 
-  const docNo = 'TRF-' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd-HHmmss');
-  const movements = [];
+    if (!allowNegative) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const reqQty = parseFloat(it.qty) || 0;
+        const curr = fromBalanceMap[it.sku] || 0;
+        if (reqQty > curr) {
+          throw new Error(`สินค้า SKU ${it.sku} ในสาขาต้นทางมีไม่พอสำหรับโอนย้าย (มี ${curr}, ขอโอน ${reqQty})`);
+        }
+      }
+    }
 
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    const qty = parseFloat(it.qty) || 0;
-    if (qty <= 0) continue;
+    const movements = [];
 
-    // TRANSFER OUT
-    movements.push({
-      branchId: fromBranchId,
-      sku: it.sku,
-      type: 'TRANSFER_OUT',
-      qtyIn: 0,
-      qtyOut: qty,
-      refDoc: docNo,
-      note: `โอนไปสาขา ${toBranchId}: ${note}`
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const qty = parseFloat(it.qty) || 0;
+      if (qty <= 0) continue;
+
+      // TRANSFER OUT
+      movements.push({
+        branchId: fromBranchId,
+        sku: it.sku,
+        type: 'TRANSFER_OUT',
+        qtyIn: 0,
+        qtyOut: qty,
+        refDoc: docNo,
+        note: `โอนไปสาขา ${toBranchId}: ${note}`
+      });
+
+      // TRANSFER IN
+      movements.push({
+        branchId: toBranchId,
+        sku: it.sku,
+        type: 'TRANSFER_IN',
+        qtyIn: qty,
+        qtyOut: 0,
+        refDoc: docNo,
+        note: `รับโอนมาจากสาขา ${fromBranchId}: ${note}`
+      });
+    }
+
+    applyStockMovements(movements, sessionUser.userId, {
+      skipLock: true,
+      preloadedStockTable: stockTable
     });
-
-    // TRANSFER IN
-    movements.push({
-      branchId: toBranchId,
-      sku: it.sku,
-      type: 'TRANSFER_IN',
-      qtyIn: qty,
-      qtyOut: 0,
-      refDoc: docNo,
-      note: `รับโอนมาจากสาขา ${fromBranchId}: ${note}`
-    });
+  } finally {
+    if (lock) lock.releaseLock();
   }
-
-  applyStockMovements(movements, sessionUser.userId);
 
   appendRow(SHEETS.STOCK_DOCS, {
     docNo: docNo,
@@ -340,11 +347,18 @@ function transferStock(payload, sessionUser) {
 }
 
 function getStockCard(sku, branchId, limit = 100) {
-  const movs = findRows(SHEETS.STOCK_MOVEMENTS, r => {
-    if (sku && r.sku !== sku) return false;
-    if (branchId && r.branchId !== branchId) return false;
-    return true;
-  });
+  let movs;
+  if (sku) {
+    movs = findRowsByText_(SHEETS.STOCK_MOVEMENTS, 'sku', sku);
+    if (branchId) {
+      movs = movs.filter(r => r.branchId === branchId);
+    }
+  } else {
+    movs = getRecentRows_(SHEETS.STOCK_MOVEMENTS, Math.max(300, limit));
+    if (branchId) {
+      movs = movs.filter(r => r.branchId === branchId);
+    }
+  }
 
   return movs.reverse().slice(0, limit);
 }

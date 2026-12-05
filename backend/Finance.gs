@@ -343,10 +343,12 @@ function getFinanceOverview(startDateStr, endDateStr, branchId = '') {
 function getFinanceTxns(options = {}) {
   ensureFinanceSheets_();
 
-  const txnsTable = getTable(SHEETS.FINANCE_TXNS);
-  const rows = txnsTable.rows || [];
-
   const startDateStr = options.startDate || '';
+  const limit = Math.max(1, parseInt(options.limit, 10) || 200);
+  const rows = (!startDateStr && typeof getRecentRows_ === 'function')
+    ? getRecentRows_(SHEETS.FINANCE_TXNS, Math.max(limit * 2, 300))
+    : (getTable(SHEETS.FINANCE_TXNS).rows || []);
+
   const endDateStr = options.endDate || '';
   const branchId = options.branchId || '';
   const type = options.type || '';
@@ -400,7 +402,6 @@ function getFinanceTxns(options = {}) {
     return (b._rowIndex || 0) - (a._rowIndex || 0);
   });
 
-  const limit = Math.max(1, parseInt(options.limit, 10) || 200);
   return {
     txns: matched.slice(0, limit),
     summary: {
@@ -533,40 +534,20 @@ function voidFinanceTxn(data = {}, sessionUser = {}) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    const sheet = getSheet(SHEETS.FINANCE_TXNS);
-    const tableData = sheet.getDataRange().getValues();
-    if (tableData.length <= 1) throw new Error('ไม่พบข้อมูลรายการ');
+    const target = typeof findRowsByText_ === 'function'
+      ? (findRowsByText_(SHEETS.FINANCE_TXNS, 'txnId', txnId)[0] || null)
+      : findRow(SHEETS.FINANCE_TXNS, r => r.txnId === txnId);
 
-    const headers = tableData[0].map(h => String(h).trim());
-    const idCol = headers.indexOf('txnId');
-    const statusCol = headers.indexOf('status');
-    const voidByCol = headers.indexOf('voidBy');
-    const voidAtCol = headers.indexOf('voidAt');
-    const voidReasonCol = headers.indexOf('voidReason');
-
-    let targetRowIndex = -1;
-    let targetRow = null;
-
-    for (let r = 1; r < tableData.length; r++) {
-      if (String(tableData[r][idCol]) === txnId) {
-        targetRowIndex = r + 1; // 1-based index
-        targetRow = tableData[r];
-        break;
-      }
-    }
-
-    if (targetRowIndex === -1) {
+    if (!target) {
       throw new Error(`ไม่พบรายการรหัส [${txnId}]`);
     }
 
-    if (String(targetRow[statusCol]) === 'VOID') {
+    if (String(target.status) === 'VOID') {
       throw new Error(`รายการ [${txnId}] ถูกยกเลิกไปแล้ว`);
     }
 
-    const branchCol = headers.indexOf('branchId');
-    const txDateCol = headers.indexOf('txDate');
-    const rowBranch = branchCol >= 0 ? String(targetRow[branchCol]) : '';
-    const rowDate = txDateCol >= 0 ? String(targetRow[txDateCol]) : '';
+    const rowBranch = String(target.branchId || '');
+    const rowDate = String(target.txDate || '');
 
     const settingsRes = getFinanceSettings(rowBranch);
     const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
@@ -579,12 +560,17 @@ function voidFinanceTxn(data = {}, sessionUser = {}) {
     }
 
     const nowIso = new Date().toISOString();
-    sheet.getRange(targetRowIndex, statusCol + 1).setValue('VOID');
-    if (voidByCol >= 0) sheet.getRange(targetRowIndex, voidByCol + 1).setValue(sessionUser.name || sessionUser.username || 'Admin');
-    if (voidAtCol >= 0) sheet.getRange(targetRowIndex, voidAtCol + 1).setValue(nowIso);
-    if (voidReasonCol >= 0) sheet.getRange(targetRowIndex, voidReasonCol + 1).setValue(reason);
-
-    delete _tableCache[SHEETS.FINANCE_TXNS];
+    const voidPatch = {
+      status: 'VOID',
+      voidBy: sessionUser.name || sessionUser.username || 'Admin',
+      voidAt: nowIso,
+      voidReason: reason
+    };
+    if (target._rowIndex) {
+      updateRowByIndex(SHEETS.FINANCE_TXNS, target._rowIndex, voidPatch);
+    } else {
+      updateRows(SHEETS.FINANCE_TXNS, r => r.txnId === txnId, r => Object.assign(r, voidPatch));
+    }
 
     logAudit(sessionUser.userId, 'VOID_FINANCE_TXN', 'FinanceTxns', {
       txnId: txnId,
@@ -796,8 +782,10 @@ function saveCashClosing(data = {}, sessionUser = {}) {
 function getCashClosingsList(options = {}) {
   ensureFinanceSheets_();
 
-  const table = getTable(SHEETS.CASH_CLOSINGS);
-  const rows = table.rows || [];
+  const limit = Math.max(1, parseInt(options.limit, 10) || 50);
+  const rows = (!options.startDate && typeof getRecentRows_ === 'function')
+    ? getRecentRows_(SHEETS.CASH_CLOSINGS, Math.max(limit * 2, 150))
+    : (getTable(SHEETS.CASH_CLOSINGS).rows || []);
 
   const start = options.startDate ? new Date(options.startDate + 'T00:00:00') : null;
   const end = options.endDate ? new Date(options.endDate + 'T23:59:59') : null;
@@ -825,7 +813,6 @@ function getCashClosingsList(options = {}) {
     return (b._rowIndex || 0) - (a._rowIndex || 0);
   });
 
-  const limit = Math.max(1, parseInt(options.limit, 10) || 50);
   return {
     ok: true,
     closings: matched.slice(0, limit)
@@ -886,7 +873,25 @@ const DEFAULT_FINANCE_SETTINGS_ = {
 /**
  * ดึงการตั้งค่าระบบการเงิน (ทั้งแบบค่ากลาง และแบบเจาะจงรายสาขา)
  */
+let _financeSettingsCache = {};
+let _financeSettingsCacheTableRef = null;
+
+function clearFinanceSettingsCache_() {
+  _financeSettingsCache = {};
+  if (typeof _tableCache !== 'undefined') {
+    _financeSettingsCacheTableRef = _tableCache;
+  }
+}
+
 function getFinanceSettings(branchId = '') {
+  if (typeof _tableCache !== 'undefined' && _financeSettingsCacheTableRef !== _tableCache) {
+    clearFinanceSettingsCache_();
+  }
+  const cacheKey = String(branchId || '__GLOBAL__');
+  if (_financeSettingsCache[cacheKey]) {
+    return _financeSettingsCache[cacheKey];
+  }
+
   ensureFinanceSheets_();
   const rawGlobal = getConfig('FINANCE_SETTINGS_GLOBAL', '');
   let globalObj = {};
@@ -925,7 +930,7 @@ function getFinanceSettings(branchId = '') {
     autoPrintOnClosing: !!effective.autoPrintClosingSlip
   });
 
-  return {
+  const res = {
     ok: true,
     branchId: branchId,
     hasBranchOverride: isBranchOverride,
@@ -934,6 +939,8 @@ function getFinanceSettings(branchId = '') {
     effective: effective,
     settings: settingsObj
   };
+  _financeSettingsCache[cacheKey] = res;
+  return res;
 }
 
 /**
@@ -997,6 +1004,7 @@ function saveFinanceSettings(payload = {}, sessionUser = {}) {
   if (!branchId && cleanSettings.openingFloatAmount !== undefined) {
     setConfig('DEFAULT_OPENING_FLOAT', String(cleanSettings.openingFloatAmount), 'ยอดเงินทอนตั้งต้นประจำวัน (บาท)');
   }
+  clearFinanceSettingsCache_();
 
   logAudit(sessionUser.userId, 'SAVE_FINANCE_SETTINGS', 'Config', { branchId: branchId || 'GLOBAL', settings: cleanSettings });
 
@@ -1015,6 +1023,7 @@ function resetBranchFinanceSettings(branchId, sessionUser = {}) {
   const key = `FINANCE_SETTINGS_BRANCH_${branchId}`;
   deleteRows(SHEETS.CONFIG, r => r.key === key);
   _configCache = null;
+  clearFinanceSettingsCache_();
   logAudit(sessionUser.userId, 'RESET_BRANCH_FINANCE_SETTINGS', 'Config', { branchId });
   return { ok: true, message: `รีเซ็ตการตั้งค่าสาขา [${branchId}] กลับไปใช้ค่ากลางเรียบร้อยแล้ว` };
 }
@@ -1576,9 +1585,11 @@ function getBusinessDaysHistory(options = {}) {
   const branchId = options.branchId || '';
   const start = options.startDate || '';
   const end = options.endDate || '';
+  const limit = Math.max(1, parseInt(options.limit, 10) || 50);
 
-  const table = getTable(SHEETS.BUSINESS_DAYS);
-  const rows = table.rows || [];
+  const rows = (!start && typeof getRecentRows_ === 'function')
+    ? getRecentRows_(SHEETS.BUSINESS_DAYS, Math.max(limit * 2, 150))
+    : (getTable(SHEETS.BUSINESS_DAYS).rows || []);
 
   const matched = rows.filter(d => {
     if (!d || !d.dayId) return false;
@@ -1595,7 +1606,6 @@ function getBusinessDaysHistory(options = {}) {
     return (b._rowIndex || 0) - (a._rowIndex || 0);
   });
 
-  const limit = Math.max(1, parseInt(options.limit, 10) || 50);
   const sliced = matched.slice(0, limit).map(d => Object.assign({}, d, {
     totalCashDrop: d.cashDrop !== undefined ? (parseFloat(d.cashDrop) || 0) : 0,
     totalCarryForward: d.carryForward !== undefined ? (parseFloat(d.carryForward) || 0) : 0
@@ -1809,31 +1819,40 @@ function getCashDrawerClosePreview(drawerId = '') {
   const settingsRes = getFinanceSettings(drawer.branchId);
   const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
 
-  const salesTable = getTable(SHEETS.SALES);
   let cashSales = 0;
   let transferSales = 0;
   let qrSales = 0;
   let otherSales = 0;
   let saleCount = 0;
 
-  salesTable.rows.forEach(s => {
-    if (s.status === 'VOID') return;
-    const matchDrawer = s.drawerId ? (s.drawerId === cleanId) : (
-      s.branchId === drawer.branchId &&
-      s.stationId === drawer.stationId &&
-      s.ts >= drawer.openedAt &&
-      (!drawer.closedAt || s.ts <= drawer.closedAt)
-    );
-    if (!matchDrawer) return;
+  const hasTrackedSaleCount = drawer.saleCount !== undefined && drawer.saleCount !== '';
+  if (hasTrackedSaleCount && (drawer.status === 'OPEN' || (parseInt(drawer.saleCount, 10) || 0) > 0)) {
+    cashSales = parseFloat(drawer.cashSales) || 0;
+    transferSales = parseFloat(drawer.transferSales) || 0;
+    qrSales = parseFloat(drawer.qrSales) || 0;
+    otherSales = parseFloat(drawer.otherSales) || 0;
+    saleCount = parseInt(drawer.saleCount, 10) || 0;
+  } else if (!hasTrackedSaleCount) {
+    const salesTable = getTable(SHEETS.SALES);
+    salesTable.rows.forEach(s => {
+      if (s.status === 'VOID') return;
+      const matchDrawer = s.drawerId ? (s.drawerId === cleanId) : (
+        s.branchId === drawer.branchId &&
+        s.stationId === drawer.stationId &&
+        s.ts >= drawer.openedAt &&
+        (!drawer.closedAt || s.ts <= drawer.closedAt)
+      );
+      if (!matchDrawer) return;
 
-    const t = parseFloat(s.total) || 0;
-    saleCount++;
-    const pm = String(s.payMethod || '').toUpperCase();
-    if (pm === 'CASH') cashSales += t;
-    else if (pm === 'TRANSFER') transferSales += t;
-    else if (pm === 'QR') qrSales += t;
-    else otherSales += t;
-  });
+      const t = parseFloat(s.total) || 0;
+      saleCount++;
+      const pm = String(s.payMethod || '').toUpperCase();
+      if (pm === 'CASH') cashSales += t;
+      else if (pm === 'TRANSFER') transferSales += t;
+      else if (pm === 'QR') qrSales += t;
+      else otherSales += t;
+    });
+  }
 
   const openingFloat = parseFloat(drawer.openingFloat) || 0;
   const cashIn = parseFloat(drawer.cashIn) || 0;

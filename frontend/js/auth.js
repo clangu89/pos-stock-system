@@ -38,7 +38,9 @@ const Auth = {
     }
 
     this.updateHeaderBranchInfo();
-    this.loadPublicBranches();
+    if (!this.isLoggedIn()) {
+      this.loadPublicBranches();
+    }
   },
 
   getToken() {
@@ -136,6 +138,16 @@ const Auth = {
   openBranchSwitcherModal() {
     if (!this.isLoggedIn()) return;
 
+    if (this.accessibleBranches.length === 0 && !this._publicBranchesLoaded) {
+      this._publicBranchesLoaded = true;
+      Api.call('public:branches').then(res => {
+        if (res && res.ok && Array.isArray(res.branches) && res.branches.length > 0) {
+          localStorage.setItem('pos_cached_branches', JSON.stringify(res.branches));
+          this.renderLoginBranchSelect(res.branches);
+        }
+      }).catch(() => {});
+    }
+
     const listEl = document.getElementById('branchSwitcherList');
     if (!listEl) return;
 
@@ -177,6 +189,9 @@ const Auth = {
       UI.hideLoading();
 
       if (res && res.ok && res.activeBranch) {
+        if (typeof Api !== 'undefined' && typeof Api.invalidateCache === 'function') {
+          Api.invalidateCache();
+        }
         this.activeBranch = res.activeBranch;
         localStorage.setItem(CONFIG.STORAGE_KEYS.BRANCH_ID, res.activeBranchId);
         localStorage.setItem('pos_active_branch_info', JSON.stringify(res.activeBranch));
@@ -269,12 +284,16 @@ const Auth = {
     }
   },
 
-  async logout() {
+  logout() {
     if (this.token) {
-      await Api.call('auth:logout');
+      Api.call('auth:logout').catch(() => {});
     }
     this.clearSession();
+    if (typeof Api !== 'undefined' && typeof Api.invalidateCache === 'function') {
+      Api.invalidateCache();
+    }
     UI.showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
     Router.navigate('login');
+    this.loadPublicBranches();
   }
 };

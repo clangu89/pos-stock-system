@@ -133,7 +133,19 @@ function previewReceiptFormat(formatStr, prefix, branchCode, runVal = 1) {
 
 let _receiptTextsEnsured = false;
 function ensureReceiptTextsSheet_() {
-  if (_receiptTextsEnsured) return getSheet(SHEETS.RECEIPT_TEXTS);
+  if (_receiptTextsEnsured) return;
+  const flagKey = 'cache_receipt_texts_schema_v1';
+  let cache = null;
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      cache = CacheService.getScriptCache();
+      if (cache.get(flagKey) === '1') {
+        _receiptTextsEnsured = true;
+        return;
+      }
+    }
+  } catch (e) {}
+
   const ss = getSpreadsheet();
   let sheet = ss.getSheetByName(SHEETS.RECEIPT_TEXTS);
   const headers = [
@@ -149,6 +161,11 @@ function ensureReceiptTextsSheet_() {
     sheet.setFrozenRows(1);
   }
   _receiptTextsEnsured = true;
+  if (cache) {
+    try {
+      cache.put(flagKey, '1', 3600);
+    } catch (e) {}
+  }
   return sheet;
 }
 
@@ -320,10 +337,14 @@ function saveReceiptTexts(data, sessionUser) {
 
   const existing = findRow(SHEETS.RECEIPT_TEXTS, r => r.scopeId === scopeId);
   if (existing) {
-    updateRows(SHEETS.RECEIPT_TEXTS, r => r.scopeId === scopeId, r => {
-      Object.assign(r, record);
-      return r;
-    });
+    if (existing._rowIndex) {
+      updateRowByIndex(SHEETS.RECEIPT_TEXTS, existing._rowIndex, record);
+    } else {
+      updateRows(SHEETS.RECEIPT_TEXTS, r => r.scopeId === scopeId, r => {
+        Object.assign(r, record);
+        return r;
+      });
+    }
     logAudit(sessionUser.userId, 'UPDATE_RECEIPT_TEXTS', 'ReceiptTexts', { scopeId, branchId });
   } else {
     appendRow(SHEETS.RECEIPT_TEXTS, record);

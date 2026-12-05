@@ -66,7 +66,9 @@ function getBackupStatus() {
   });
 
   const allConfigs = getAllConfigs();
-  const auditLogs = getTable(SHEETS.AUDIT_LOG).rows;
+  const auditLogs = typeof getRecentRows_ === 'function'
+    ? getRecentRows_(SHEETS.AUDIT_LOG, 100)
+    : getTable(SHEETS.AUDIT_LOG).rows;
   const backupHistory = auditLogs
     .filter(r => r.action === 'BACKUP_DATABASE' || r.action === 'RESTORE_DATABASE')
     .reverse()
