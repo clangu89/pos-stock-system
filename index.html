@@ -175,20 +175,20 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_430px] gap-3.5 flex-1 min-h-0">
+      <div class="grid grid-cols-1 lg:grid-cols-[30%_minmax(0,1fr)] gap-3.5 flex-1 min-h-0">
         
-        <!-- Left: Product Catalog & Barcode Scanner -->
-        <div class="bg-white rounded-3xl p-3.5 sm:p-4 border border-slate-200/80 shadow-sm flex flex-col gap-3 min-h-0">
+        <!-- Left (30%): Product Catalog List & Barcode Scanner -->
+        <div class="bg-white rounded-3xl p-3 sm:p-3.5 border border-slate-200/80 shadow-sm flex flex-col gap-2.5 min-h-0 min-w-0">
           
           <!-- Scanner & Search Bar -->
-          <div class="flex items-center gap-2">
-            <div class="relative flex-1" id="posSearchContainer">
+          <div class="flex items-center gap-1.5">
+            <div class="relative flex-1 min-w-0" id="posSearchContainer">
               <span class="absolute inset-y-0 left-3 flex items-center text-slate-400 pointer-events-none">🔍</span>
               <input type="search" id="posBarcodeSearchInput" name="pos_barcode_search_query" autofocus autocomplete="off" spellcheck="false"
-                     placeholder="สแกนบาร์โค้ด หรือพิมพ์ชื่อสินค้า/SKU แล้วกด Enter..."
-                     class="w-full pl-9 pr-8 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-blue-600 focus:bg-white text-sm font-semibold transition">
+                     placeholder="สแกนบาร์โค้ด / ชื่อสินค้า / SKU..."
+                     class="w-full pl-9 pr-8 py-2 rounded-2xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-blue-600 focus:bg-white text-xs sm:text-sm font-semibold transition">
               <button type="button" id="posClearSearchBtn" onclick="SalesModule.clearSearch()" title="ล้างคำค้นหา"
-                      class="hidden absolute inset-y-0 right-2.5 my-auto h-6 w-6 rounded-full hover:bg-slate-200 items-center justify-center text-slate-400 hover:text-slate-600 text-xs transition">
+                      class="hidden absolute inset-y-0 right-2 my-auto h-6 w-6 rounded-full hover:bg-slate-200 items-center justify-center text-slate-400 hover:text-slate-600 text-xs transition">
                 ✕
               </button>
 
@@ -209,11 +209,11 @@
                 </div>
               </div>
             </div>
-            <button onclick="SalesModule.refreshData()" title="รีเฟรชสต๊อกล่าสุด" class="p-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+            <button onclick="SalesModule.refreshData()" title="รีเฟรชสต๊อกล่าสุด" class="p-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition shrink-0">
               🔄
             </button>
-            <button onclick="SalesModule.openVoidModal()" title="ยกเลิกใบเสร็จ (Void)" class="px-3 py-2 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition flex items-center gap-1">
-              🚫 <span>ยกเลิกบิล</span>
+            <button onclick="SalesModule.openVoidModal()" title="ยกเลิกใบเสร็จ (Void)" class="px-2.5 py-2 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition flex items-center gap-1 shrink-0 whitespace-nowrap">
+              🚫 <span class="hidden xl:inline">ยกเลิกบิล</span>
             </button>
           </div>
 
@@ -222,15 +222,15 @@
             <!-- Rendered by sales.js -->
           </div>
 
-          <!-- Product Cards Grid -->
-          <div id="posProductGrid" class="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 pr-1 content-start">
+          <!-- Product List (1 Item Per Row) -->
+          <div id="posProductGrid" class="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 gap-1.5 pr-1 content-start">
             <!-- Rendered by sales.js -->
           </div>
 
         </div>
 
-        <!-- Right: Multi-Bill Tabs & Cart -->
-        <div class="bg-white rounded-3xl p-3.5 sm:p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between min-h-0">
+        <!-- Right (70%): Multi-Bill Tabs & Cart -->
+        <div class="bg-white rounded-3xl p-3.5 sm:p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between min-h-0 min-w-0">
           
           <!-- Top: Multi-Bill Tabs -->
           <div class="flex-1 flex flex-col min-h-0">
@@ -4241,22 +4241,22 @@
   <iframe id="receiptPrintIframe" class="hidden"></iframe>
 
   <!-- ================= SCRIPTS ================= -->
-  <script defer src="config.js?v=20261205-v28"></script>
-  <script defer src="js/numberToThai.js?v=20261205-v28"></script>
-  <script defer src="js/sound.js?v=20261205-v28"></script>
-  <script defer src="js/print.js?v=20261205-v28"></script>
-  <script defer src="js/ui.js?v=20261205-v28"></script>
-  <script defer src="js/api.js?v=20261205-v28"></script>
-  <script defer src="js/auth.js?v=20261205-v28"></script>
-  <script defer src="js/modules/launcher.js?v=20261205-v28"></script>
-  <script defer src="js/modules/sales.js?v=20261205-v28"></script>
-  <script defer src="js/modules/stock.js?v=20261205-v28"></script>
-  <script defer src="js/modules/reports.js?v=20261205-v28"></script>
-  <script defer src="js/modules/finance.js?v=20261205-v28"></script>
-  <script defer src="js/modules/admin.js?v=20261205-v28"></script>
-  <script defer src="js/modules/manualData.js?v=20261205-v28"></script>
-  <script defer src="js/modules/manual.js?v=20261205-v28"></script>
-  <script defer src="js/router.js?v=20261205-v28"></script>
+  <script defer src="config.js?v=20261205-v29"></script>
+  <script defer src="js/numberToThai.js?v=20261205-v29"></script>
+  <script defer src="js/sound.js?v=20261205-v29"></script>
+  <script defer src="js/print.js?v=20261205-v29"></script>
+  <script defer src="js/ui.js?v=20261205-v29"></script>
+  <script defer src="js/api.js?v=20261205-v29"></script>
+  <script defer src="js/auth.js?v=20261205-v29"></script>
+  <script defer src="js/modules/launcher.js?v=20261205-v29"></script>
+  <script defer src="js/modules/sales.js?v=20261205-v29"></script>
+  <script defer src="js/modules/stock.js?v=20261205-v29"></script>
+  <script defer src="js/modules/reports.js?v=20261205-v29"></script>
+  <script defer src="js/modules/finance.js?v=20261205-v29"></script>
+  <script defer src="js/modules/admin.js?v=20261205-v29"></script>
+  <script defer src="js/modules/manualData.js?v=20261205-v29"></script>
+  <script defer src="js/modules/manual.js?v=20261205-v29"></script>
+  <script defer src="js/router.js?v=20261205-v29"></script>
 
   <script>
     // System Startup
