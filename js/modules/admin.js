@@ -281,8 +281,12 @@ const AdminModule = {
     };
 
     UI.showLoading('กำลังบันทึกข้อมูลผู้ใช้...');
-    const res = await Api.call('admin:saveUser', payload);
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveUser', payload);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.closeModal('userEditModal');
@@ -291,7 +295,7 @@ const AdminModule = {
       if (uRes && uRes.ok) this.users = uRes.users;
       this.renderUsersTable();
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -444,8 +448,12 @@ const AdminModule = {
     };
 
     UI.showLoading('กำลังบันทึกข้อมูลสาขา...');
-    const res = await Api.call('admin:saveBranch', payload);
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveBranch', payload);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.closeModal('branchEditModal');
@@ -459,7 +467,7 @@ const AdminModule = {
         this.renderBranchesTable();
       }
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -471,8 +479,12 @@ const AdminModule = {
     if (!ok) return;
 
     UI.showLoading('กำลังตรวจสอบและลบสาขา...');
-    const res = await Api.call('admin:deleteBranch', { branchId });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:deleteBranch', { branchId });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast(res.message || 'ลบสาขาสำเร็จ', 'success');
@@ -483,7 +495,7 @@ const AdminModule = {
         this.renderBranchesTable();
       }
     } else {
-      UI.showToast(`ลบสาขาไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`ลบสาขาไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -598,20 +610,24 @@ const AdminModule = {
     };
 
     UI.showLoading('กำลังบันทึกสิทธิ์การใช้งาน...');
-    const res = await Api.call('admin:saveRole', {
-      roleId,
-      roleName: role.roleName,
-      description: role.description,
-      permissions: perms
-    });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveRole', {
+        roleId,
+        roleName: role.roleName,
+        description: role.description,
+        permissions: perms
+      });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('บันทึกสิทธิ์บทบาทสำเร็จ', 'success');
       const rRes = await Api.call('admin:roles');
       if (rRes && rRes.ok) this.roles = rRes.roles;
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -667,12 +683,16 @@ const AdminModule = {
     }
 
     UI.showLoading('กำลังบันทึกรูปแบบเลขที่ใบเสร็จ...');
-    const res = await Api.call('admin:saveConfigs', {
-      RECEIPT_PREFIX: prefix,
-      RECEIPT_FORMAT: format,
-      RECEIPT_RESET_CYCLE: cycle
-    });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveConfigs', {
+        RECEIPT_PREFIX: prefix,
+        RECEIPT_FORMAT: format,
+        RECEIPT_RESET_CYCLE: cycle
+      });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       this.configs.RECEIPT_PREFIX = prefix;
@@ -680,7 +700,7 @@ const AdminModule = {
       this.configs.RECEIPT_RESET_CYCLE = cycle;
       UI.showToast('บันทึกรูปแบบเลขที่ใบเสร็จสำเร็จ', 'success');
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -896,8 +916,12 @@ const AdminModule = {
     };
 
     UI.showLoading('กำลังบันทึกข้อความใบเสร็จ...');
-    const res = await Api.call('admin:saveReceiptTexts', payload);
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveReceiptTexts', payload);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast(res.message || 'บันทึกข้อความใบเสร็จสำเร็จ', 'success');
@@ -910,7 +934,7 @@ const AdminModule = {
       }
       this.onReceiptTextScopeChange(this.currentReceiptScope);
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
       SoundManager.playErrorTone();
     }
   },
@@ -918,12 +942,16 @@ const AdminModule = {
   async deleteReceiptTextOverride() {
     if (this.currentReceiptScope === 'DEFAULT') return;
 
-    const ok = confirm(`ต้องการลบการตั้งค่าเฉพาะสาขา ${this.currentReceiptScope} เพื่อกลับไปใช้ค่ากลางใช่หรือไม่?`);
+    const ok = await UI.confirmDialog('ยืนยันการลบการปรับแต่ง', `ต้องการลบการตั้งค่าเฉพาะสาขา ${this.currentReceiptScope} เพื่อกลับไปใช้ค่ากลางใช่หรือไม่?`);
     if (!ok) return;
 
     UI.showLoading('กำลังลบการปรับแต่งเฉพาะสาขา...');
-    const res = await Api.call('admin:deleteReceiptTexts', { branchId: this.currentReceiptScope });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:deleteReceiptTexts', { branchId: this.currentReceiptScope });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast(res.message || 'ลบการปรับแต่งเรียบร้อยแล้ว', 'success');
@@ -934,7 +962,7 @@ const AdminModule = {
       }
       this.onReceiptTextScopeChange(this.currentReceiptScope);
     } else {
-      UI.showToast(`เกิดข้อผิดพลาด: ${res.error || res.message}`, 'error');
+      UI.showToast(`เกิดข้อผิดพลาด: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -1000,15 +1028,19 @@ const AdminModule = {
     };
 
     UI.showLoading('กำลังบันทึกการตั้งค่าเครื่องพิมพ์...');
-    const res = await Api.call('admin:savePrintProfile', record);
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:savePrintProfile', record);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok && res.profile) {
       PrintManager.activeProfile = res.profile;
       localStorage.setItem(CONFIG.STORAGE_KEYS.PRINTER_PROFILE_ID, res.profile.profileId);
       UI.showToast('บันทึกการตั้งค่าเครื่องพิมพ์สำเร็จ', 'success');
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -1211,8 +1243,12 @@ const AdminModule = {
     };
 
     UI.showLoading('กำลังบันทึกการตั้งค่าระบบหลัก...');
-    const res = await Api.call('admin:saveConfigs', payload);
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveConfigs', payload);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       Object.assign(this.configs, payload);
@@ -1220,7 +1256,7 @@ const AdminModule = {
       SoundManager.playSuccessChime();
       await this.loadConstantsUI();
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
       SoundManager.playErrorTone();
     }
   },
@@ -1301,8 +1337,12 @@ const AdminModule = {
     }
 
     UI.showLoading('กำลังบันทึกค่าคงที่...');
-    const res = await Api.call('admin:saveConfigItem', { key, value, description });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveConfigItem', { key, value, description });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.closeModal('configEditModal');
@@ -1311,25 +1351,29 @@ const AdminModule = {
       this.configs[key] = value;
       await this.loadConstantsUI();
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
       SoundManager.playErrorTone();
     }
   },
 
   async deleteConfigItem(key) {
-    const ok = confirm(`ต้องการลบคีย์ค่าคงที่ [${key}] ใช่หรือไม่?`);
+    const ok = await UI.confirmDialog('ยืนยันการลบค่าคงที่', `ต้องการลบคีย์ค่าคงที่ [${key}] ใช่หรือไม่?`);
     if (!ok) return;
 
     UI.showLoading('กำลังลบคีย์ค่าคงที่...');
-    const res = await Api.call('admin:deleteConfigItem', { key });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:deleteConfigItem', { key });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast(res.message || 'ลบสำเร็จ', 'success');
       delete this.configs[key];
       await this.loadConstantsUI();
     } else {
-      UI.showToast(`ไม่สามารถลบได้: ${res.error || res.message}`, 'error');
+      UI.showToast(`ไม่สามารถลบได้: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -1453,8 +1497,12 @@ const AdminModule = {
     }
 
     UI.showLoading('กำลังบันทึกหมวดสินค้า...');
-    const res = await Api.call('admin:saveCategory', { categoryId, name, color, sortOrder });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveCategory', { categoryId, name, color, sortOrder });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.closeModal('categoryEditModal');
@@ -1468,7 +1516,7 @@ const AdminModule = {
       this.renderCategoriesTable();
       this.syncCategoriesToModules();
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
       SoundManager.playErrorTone();
     }
   },
@@ -1477,12 +1525,16 @@ const AdminModule = {
     const c = (this.categories || []).find(x => x.categoryId === catId);
     const catName = c ? c.name : catId;
 
-    const ok = confirm(`ต้องการลบหมวดหมู่ "${catName}" ใช่หรือไม่?`);
+    const ok = await UI.confirmDialog('ยืนยันการลบหมวดหมู่', `ต้องการลบหมวดหมู่ "${catName}" ใช่หรือไม่?`);
     if (!ok) return;
 
     UI.showLoading('กำลังลบหมวดสินค้า...');
-    const res = await Api.call('admin:deleteCategory', { categoryId: catId });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:deleteCategory', { categoryId: catId });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('ลบหมวดหมู่สินค้าสำเร็จ', 'success');
@@ -1490,7 +1542,7 @@ const AdminModule = {
       this.renderCategoriesTable();
       this.syncCategoriesToModules();
     } else {
-      UI.showToast(`ไม่สามารถลบได้: ${res.error || res.message}`, 'error');
+      UI.showToast(`ไม่สามารถลบได้: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -1599,8 +1651,12 @@ const AdminModule = {
     }
 
     UI.showLoading('กำลังบันทึกหน่วยนับ...');
-    const res = await Api.call('admin:saveUnit', { unitId, name });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:saveUnit', { unitId, name });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.closeModal('unitEditModal');
@@ -1614,7 +1670,7 @@ const AdminModule = {
       this.renderUnitsTable();
       this.syncUnitsToModules();
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
       SoundManager.playErrorTone();
     }
   },
@@ -1623,12 +1679,16 @@ const AdminModule = {
     const u = (this.units || []).find(x => x.unitId === unitId);
     const unitName = u ? u.name : unitId;
 
-    const ok = confirm(`ต้องการลบหน่วยนับ "${unitName}" ใช่หรือไม่?`);
+    const ok = await UI.confirmDialog('ยืนยันการลบหน่วยนับ', `ต้องการลบหน่วยนับ "${unitName}" ใช่หรือไม่?`);
     if (!ok) return;
 
     UI.showLoading('กำลังลบหน่วยนับ...');
-    const res = await Api.call('admin:deleteUnit', { unitId });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('admin:deleteUnit', { unitId });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('ลบหน่วยนับสำเร็จ', 'success');
@@ -1636,7 +1696,7 @@ const AdminModule = {
       this.renderUnitsTable();
       this.syncUnitsToModules();
     } else {
-      UI.showToast(`ไม่สามารถลบได้: ${res.error || res.message}`, 'error');
+      UI.showToast(`ไม่สามารถลบได้: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -2231,7 +2291,7 @@ const AdminModule = {
       await this.loadBackupUI();
 
       // Sync other module data if open
-      if (window.StockModule && StockModule.refreshData) StockModule.refreshData();
+      if (window.StockModule && StockModule.loadInitialData) StockModule.loadInitialData();
       if (window.SalesModule && SalesModule.refreshData) SalesModule.refreshData();
 
     } else {

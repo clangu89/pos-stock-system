@@ -476,7 +476,7 @@ const FinanceModule = {
       if (closePanel) closePanel.classList.add('hidden');
 
       const floatInput = document.getElementById('financeOpenDayFloatInput');
-      if (floatInput && !floatInput.value) {
+      if (floatInput) {
         floatInput.value = res.suggestedOpeningFloat !== undefined
           ? res.suggestedOpeningFloat
           : ((res.settings && res.settings.openingFloatAmount !== undefined) ? res.settings.openingFloatAmount : 1000);
@@ -996,9 +996,12 @@ const FinanceModule = {
     const branchId = document.getElementById('financeBranchSelect')?.value || '';
 
     UI.showLoading('กำลังคำนวณข้อมูลการเงินและกระแสเงินสด...');
-
-    const res = await Api.call('finance:overview', { startDate, endDate, branchId });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('finance:overview', { startDate, endDate, branchId });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok && res.data) {
       this.cachedOverview = res.data;
@@ -1013,7 +1016,7 @@ const FinanceModule = {
       this.renderDailyFlowTable(res.data.dailyFlow || []);
       this.renderExpenseCategoryTable(res.data.expenseByCategory || []);
     } else {
-      UI.showToast(res.error || 'ไม่สามารถโหลดข้อมูลการเงินได้', 'error');
+      UI.showToast(res?.error || res?.message || 'ไม่สามารถโหลดข้อมูลการเงินได้', 'error');
     }
   },
 
@@ -1090,7 +1093,6 @@ const FinanceModule = {
         </tr>
       `;
     }).join('');
-    this.renderTxnsPagination(total, this.txnsPage, totalPages);
   },
 
   renderExpenseCategoryTable(catData) {
@@ -1127,7 +1129,6 @@ const FinanceModule = {
         </tr>
       `;
     }).join('');
-    this.renderTxnsPagination(total, this.txnsPage, totalPages);
   },
 
   exportDailyFlowCsv() {
@@ -1166,7 +1167,7 @@ const FinanceModule = {
     const search = document.getElementById('financeTxnSearchInput')?.value || '';
 
     const tbody = document.getElementById('financeTxnsTableBody');
-    if (tbody) tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-400">กำลังค้นหารายการบัญชี...</td></tr>`;
+    if (tbody) tbody.innerHTML = `<tr><td colspan="11" class="text-center py-8 text-slate-400">กำลังค้นหารายการบัญชี...</td></tr>`;
 
     const res = await Api.call('finance:txns', { startDate, endDate, branchId, type, payMethod, search });
     if (res && res.ok && res.data) {
@@ -1175,7 +1176,7 @@ const FinanceModule = {
       this.renderTxnsSummary(res.data.summary);
       this.renderTxnsTable(this.cachedTxns);
     } else {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-rose-500">โหลดข้อมูลไม่สำเร็จ: ${res.error || 'เกิดข้อผิดพลาด'}</td></tr>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="11" class="text-center py-8 text-rose-500">โหลดข้อมูลไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}</td></tr>`;
     }
   },
 
@@ -1240,7 +1241,7 @@ const FinanceModule = {
     if (this.txnsPage < 1) this.txnsPage = 1;
 
     if (total === 0) {
-      tbody.innerHTML = `<tr><td colspan="9" class="text-center py-10 text-slate-400">ไม่พบรายการรายรับ-รายจ่ายตามเงื่อนไขที่เลือก</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="11" class="text-center py-10 text-slate-400">ไม่พบรายการรายรับ-รายจ่ายตามเงื่อนไขที่เลือก</td></tr>`;
       this.renderTxnsPagination(0, 1, 1);
       return;
     }
@@ -1367,24 +1368,28 @@ const FinanceModule = {
     }
 
     UI.showLoading('กำลังบันทึกรายการบัญชี...');
-    const res = await Api.call('finance:createTxn', {
-      type,
-      txDate,
-      branchId,
-      category,
-      amount,
-      payMethod,
-      refDoc,
-      description
-    });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('finance:createTxn', {
+        type,
+        txDate,
+        branchId,
+        category,
+        amount,
+        payMethod,
+        refDoc,
+        description
+      });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.closeModal('financeTxnModal');
       UI.showToast(`บันทึก${type === 'EXPENSE' ? 'รายจ่าย' : 'รายรับ'}สำเร็จ (เลขที่: ${res.txnId})`, 'success');
       await this.fetchTxns();
     } else {
-      UI.showToast(res.error || 'ไม่สามารถบันทึกรายการได้', 'error');
+      UI.showToast(res?.error || res?.message || 'ไม่สามารถบันทึกรายการได้', 'error');
     }
   },
 
@@ -1694,26 +1699,28 @@ const FinanceModule = {
     });
 
     UI.showLoading('กำลังบันทึกใบปิดยอดส่งเงินประจำวัน...');
-
-    const res = await Api.call('finance:saveClosing', {
-      closeDate,
-      branchId,
-      openingFloat: p.openingFloat || 0,
-      cashSales: p.cashSales || 0,
-      transferSales: p.transferSales || 0,
-      qrSales: p.qrSales || 0,
-      cashIncome: p.cashIncome || 0,
-      cashExpense: p.cashExpense || 0,
-      expectedCash: p.expectedCash || 0,
-      actualCash,
-      variance,
-      cashDrop,
-      carryForward,
-      denomBreakdown,
-      note
-    });
-
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('finance:saveClosing', {
+        closeDate,
+        branchId,
+        openingFloat: p.openingFloat || 0,
+        cashSales: p.cashSales || 0,
+        transferSales: p.transferSales || 0,
+        qrSales: p.qrSales || 0,
+        cashIncome: p.cashIncome || 0,
+        cashExpense: p.cashExpense || 0,
+        expectedCash: p.expectedCash || 0,
+        actualCash,
+        variance,
+        cashDrop,
+        carryForward,
+        denomBreakdown,
+        note
+      });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('บันทึกปิดยอดส่งเงินเรียบร้อยแล้ว', 'success');
@@ -1726,7 +1733,7 @@ const FinanceModule = {
         }
       }
     } else {
-      UI.showToast(res.error || 'ไม่สามารถบันทึกปิดยอดได้', 'error');
+      UI.showToast(res?.error || res?.message || 'ไม่สามารถบันทึกปิดยอดได้', 'error');
     }
   },
 
@@ -1790,7 +1797,6 @@ const FinanceModule = {
         </tr>
       `;
     }).join('');
-    this.renderTxnsPagination(total, this.txnsPage, totalPages);
   },
 
   openClosingDetail(closingId) {
@@ -2173,15 +2179,19 @@ const FinanceModule = {
     };
 
     UI.showLoading('กำลังบันทึกการตั้งค่าระบบการเงิน...');
-    const res = await Api.call('finance:saveSettings', payload);
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('finance:saveSettings', payload);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('บันทึกการตั้งค่าระบบการเงินสำเร็จ', 'success');
       await this.loadSettings(this.activeSettingsScope);
       this.renderSettingsUI();
     } else {
-      UI.showToast(res.error || 'ไม่สามารถบันทึกการตั้งค่าได้', 'error');
+      UI.showToast(res?.error || res?.message || 'ไม่สามารถบันทึกการตั้งค่าได้', 'error');
     }
   },
 
@@ -2194,15 +2204,19 @@ const FinanceModule = {
     if (!confirmed) return;
 
     UI.showLoading('กำลังรีเซ็ตการตั้งค่าสาขา...');
-    const res = await Api.call('finance:resetBranchSettings', { branchId: this.activeSettingsScope });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('finance:resetBranchSettings', { branchId: this.activeSettingsScope });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('คืนค่าเป็นค่ากลางเรียบร้อยแล้ว', 'success');
       await this.loadSettings(this.activeSettingsScope);
       this.renderSettingsUI();
     } else {
-      UI.showToast(res.error || 'ไม่สามารถคืนค่าได้', 'error');
+      UI.showToast(res?.error || res?.message || 'ไม่สามารถคืนค่าได้', 'error');
     }
   }
 };

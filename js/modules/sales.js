@@ -75,6 +75,11 @@ const SalesModule = {
       if (res.receiptTexts) {
         this.receiptStoreInfo = res.receiptTexts;
       }
+      if (res.configs && res.configs.ALLOW_NEGATIVE_STOCK !== undefined) {
+        this.allowNegativeStock = String(res.configs.ALLOW_NEGATIVE_STOCK) === 'true';
+      } else if (res.allowNegativeStock !== undefined) {
+        this.allowNegativeStock = res.allowNegativeStock === true || String(res.allowNegativeStock) === 'true';
+      }
       if (res.printProfiles) {
         PrintManager.init(res.printProfiles);
       }
@@ -187,8 +192,16 @@ const SalesModule = {
     }
   },
 
-  closeBill(index, e) {
+  async closeBill(index, e, skipConfirm = false) {
     if (e) e.stopPropagation();
+    const targetBill = this.bills[index];
+    if (!skipConfirm && targetBill && Array.isArray(targetBill.items) && targetBill.items.length > 0) {
+      const ok = await UI.confirmDialog(
+        'ยืนยันการปิดแท็บบิล',
+        `บิล "${targetBill.title || 'ปัจจุบัน'}" มีสินค้าอยู่ ${targetBill.items.length} รายการ ต้องการปิดและล้างรายการใช่หรือไม่?`
+      );
+      if (!ok) return;
+    }
     if (this.bills.length <= 1) {
       // สร้างบิลที่ 1 ใหม่ทั้งก้อนเพื่อให้ได้ id และ clientTxnId ใหม่เสมอ (ป้องกันการส่ง clientTxnId บิลเก่าซ้ำ)
       this.bills = [this.createNewBillObject(1)];
@@ -436,7 +449,12 @@ const SalesModule = {
         const regexWords = words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
         const pattern = new RegExp(`(${regexWords})`, 'gi');
         if (pattern.test(safeText)) {
-          return safeText.replace(pattern, '<mark class="bg-amber-200 text-amber-950 font-bold px-0.5 rounded">$1</mark>');
+          pattern.lastIndex = 0;
+          const parts = safeText.split(pattern);
+          return parts.map((part, i) => i % 2 === 1
+            ? `<mark class="bg-amber-200 text-amber-950 font-bold px-0.5 rounded">${this.escapeHtml(part)}</mark>`
+            : this.escapeHtml(part)
+          ).join('');
         }
       } catch (e) {}
     }
@@ -686,7 +704,16 @@ const SalesModule = {
     }
   },
 
+  isNegativeStockAllowed() {
+    if (this.allowNegativeStock === true || String(this.allowNegativeStock) === 'true') return true;
+    if (typeof AdminModule !== 'undefined' && AdminModule.configs && String(AdminModule.configs.ALLOW_NEGATIVE_STOCK) === 'true') {
+      return true;
+    }
+    return false;
+  },
+
   addItemToCart(product) {
+    if (!product) return;
     const bill = this.getActiveBill();
     const existing = bill.items.find(i => i.sku === product.sku);
 
@@ -694,7 +721,7 @@ const SalesModule = {
     const requestedQty = currentQtyInCart + 1;
 
     // Check stock limit if negative stock not allowed
-    if (product.stockQty !== undefined && requestedQty > product.stockQty) {
+    if (!this.isNegativeStockAllowed() && product.stockQty !== undefined && requestedQty > product.stockQty) {
       SoundManager.announceOutOfStock(product.name);
       UI.showToast(`สินค้า "${product.name}" มีสต๊อกคงเหลือ ${product.stockQty} ชิ้น (ไม่พอขาย)`, 'warning');
       return;
@@ -736,7 +763,7 @@ const SalesModule = {
       return;
     }
 
-    if (prod && prod.stockQty !== undefined && newQty > prod.stockQty) {
+    if (!this.isNegativeStockAllowed() && prod && prod.stockQty !== undefined && newQty > prod.stockQty) {
       SoundManager.announceOutOfStock(prod.name);
       UI.showToast(`สต๊อกคงเหลือไม่พอ (คงเหลือ ${prod.stockQty})`, 'warning');
       return;
@@ -763,7 +790,7 @@ const SalesModule = {
     }
 
     const prod = this.products.find(p => p.sku === sku);
-    if (prod && prod.stockQty !== undefined && parsed > prod.stockQty) {
+    if (!this.isNegativeStockAllowed() && prod && prod.stockQty !== undefined && parsed > prod.stockQty) {
       SoundManager.announceOutOfStock(prod.name);
       UI.showToast(`สต๊อกคงเหลือไม่พอ (คงเหลือ ${prod.stockQty})`, 'warning');
       this.renderCart();
@@ -1157,7 +1184,10 @@ const SalesModule = {
       }, 400);
 
       // 2. Clear completed bill or reset (พร้อมสร้าง clientTxnId ใหม่สำหรับบิลถัดไปทันที)
-      this.closeBill(this.activeBillIndex);
+      this.closeBill(this.activeBillIndex, null, true);
+      if (typeof ReportsModule !== 'undefined' && typeof ReportsModule.invalidateCache === 'function') {
+        ReportsModule.invalidateCache();
+      }
 
       UI.showToast(`ชำระเงินสำเร็จ! ใบเสร็จเลขที่: ${receiptNo}`, 'success');
 
@@ -1179,6 +1209,9 @@ const SalesModule = {
       });
       this.renderProductGrid();
       this.refreshDayDrawerStatusSilent();
+      if (typeof ReportsModule !== 'undefined' && typeof ReportsModule.invalidateCache === 'function') {
+        ReportsModule.invalidateCache(receiptNo);
+      }
     } else {
       SoundManager.playErrorTone();
       UI.showToast(`ชำระเงินไม่สำเร็จ: ${(res && (res.error || res.message)) || 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์'}`, 'error');
@@ -1222,7 +1255,9 @@ const SalesModule = {
     if (statusBadge) statusBadge.classList.add('hidden');
 
     const sub = document.getElementById('voidModalSubtitle');
-    const businessDate = (this.dayDrawerStatus && this.dayDrawerStatus.activeDay && this.dayDrawerStatus.activeDay.businessDate) || new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const businessDate = (this.dayDrawerStatus && this.dayDrawerStatus.activeDay && this.dayDrawerStatus.activeDay.businessDate) || localToday;
     if (sub) {
       sub.textContent = `สาขา: ${this.activeBranchId} | วันทำการ: ${businessDate}`;
     }
@@ -1543,6 +1578,9 @@ const SalesModule = {
       });
       this.renderProductGrid();
       this.refreshDayDrawerStatusSilent();
+      if (typeof ReportsModule !== 'undefined' && typeof ReportsModule.invalidateCache === 'function') {
+        ReportsModule.invalidateCache(receiptNo);
+      }
 
       // Reload today's receipts in modal and show voided status
       await this.loadTodayReceiptsForVoid();

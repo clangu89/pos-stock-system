@@ -12,6 +12,20 @@ const ReportsModule = {
   cachedTopSelling: [],
   cachedValuation: null,
   receiptCache: {},
+  receiptsPage: 1,
+  receiptsPageSize: 50,
+
+  invalidateCache(receiptNo = '') {
+    if (receiptNo && this.receiptCache) {
+      delete this.receiptCache[receiptNo];
+    } else {
+      this.receiptCache = {};
+    }
+    this.cachedReceipts = [];
+    this.cachedDailyList = [];
+    this.cachedTopSelling = [];
+    this.cachedValuation = null;
+  },
 
   async activate() {
     this.setDefaultDates();
@@ -151,14 +165,16 @@ const ReportsModule = {
     const branchId = document.getElementById('reportBranchSelect')?.value || '';
 
     UI.showLoading('กำลังคำนวณรายงานยอดขาย...');
-
-    const [dailyRes, topRes, valRes] = await Promise.all([
-      Api.call('reports:daily', { startDate, endDate, branchId }),
-      Api.call('reports:topSelling', { startDate, endDate, branchId }),
-      Api.call('reports:stockValuation', { branchId })
-    ]);
-
-    UI.hideLoading();
+    let dailyRes, topRes, valRes;
+    try {
+      [dailyRes, topRes, valRes] = await Promise.all([
+        Api.call('reports:daily', { startDate, endDate, branchId }),
+        Api.call('reports:topSelling', { startDate, endDate, branchId }),
+        Api.call('reports:stockValuation', { branchId })
+      ]);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (dailyRes && dailyRes.ok && dailyRes.data) {
       this.cachedDailyList = dailyRes.data.dailyList || [];
@@ -316,9 +332,12 @@ const ReportsModule = {
   async fetchStockValuation() {
     const branchId = document.getElementById('reportStockValuationBranchSelect')?.value || '';
     UI.showLoading('กำลังคำนวณมูลค่าสต๊อกสินค้า...');
-
-    const res = await Api.call('reports:stockValuation', { branchId });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('reports:stockValuation', { branchId });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok && res.data) {
       this.cachedValuation = res.data;
@@ -336,7 +355,7 @@ const ReportsModule = {
     if (!tbody) return;
 
     if (items.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-emerald-600 font-bold">🎉 ไม่มีรายการสินค้าต่ำกว่าจุดสั่งซื้อขั้นต่ำ (สต๊อกอยู่ในเกณฑ์ปกติ)</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-emerald-600 font-bold">🎉 ไม่มีรายการสินค้าต่ำกว่าจุดสั่งซื้อขั้นต่ำ (สต๊อกอยู่ในเกณฑ์ปกติ)</td></tr>`;
       return;
     }
 
@@ -360,6 +379,7 @@ const ReportsModule = {
         </tr>
       `;
     }).join('');
+    this.renderReceiptsPagination(total, this.receiptsPage, totalPages);
   },
 
   exportLowStockCsv() {
@@ -451,21 +471,65 @@ const ReportsModule = {
     if (voidAmtEl) voidAmtEl.textContent = (sum.voidAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   },
 
+  setReceiptsPage(page) {
+    this.receiptsPage = Math.max(1, page);
+    this.renderReceiptsTable(this.cachedReceipts || []);
+  },
+
+  renderReceiptsPagination(total, page, totalPages) {
+    const tbody = document.getElementById('receiptsTableBody');
+    if (!tbody) return;
+    let pagEl = document.getElementById('reportsReceiptsPagination');
+    if (!pagEl) {
+      const tableWrap = tbody.closest('.overflow-x-auto') || tbody.closest('table');
+      if (!tableWrap || !tableWrap.parentNode) return;
+      pagEl = document.createElement('div');
+      pagEl.id = 'reportsReceiptsPagination';
+      pagEl.className = 'flex items-center justify-between pt-3 text-xs text-slate-500';
+      tableWrap.parentNode.insertBefore(pagEl, tableWrap.nextSibling);
+    }
+    if (total === 0) {
+      pagEl.innerHTML = '';
+      return;
+    }
+    const pageSize = this.receiptsPageSize || 50;
+    const prevDisabled = page <= 1 ? 'disabled class="px-3 py-1 rounded-lg border border-slate-200 text-slate-300 cursor-not-allowed"' : 'class="px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"';
+    const nextDisabled = page >= totalPages ? 'disabled class="px-3 py-1 rounded-lg border border-slate-200 text-slate-300 cursor-not-allowed"' : 'class="px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 font-bold text-slate-700 cursor-pointer"';
+    pagEl.innerHTML = `
+      <span>แสดง ${((page - 1) * pageSize) + 1}-${Math.min(page * pageSize, total)} จาก ${total.toLocaleString()} รายการ</span>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="ReportsModule.setReceiptsPage(${page - 1})" ${prevDisabled}>◀ ก่อนหน้า</button>
+        <span class="font-bold text-slate-700">หน้า ${page} / ${totalPages}</span>
+        <button type="button" onclick="ReportsModule.setReceiptsPage(${page + 1})" ${nextDisabled}>ถัดไป ▶</button>
+      </div>
+    `;
+  },
+
   renderReceiptsTable(receipts = []) {
     const tbody = document.getElementById('receiptsTableBody');
     const label = document.getElementById('receiptTableCountLabel');
     if (!tbody) return;
 
+    const total = receipts.length;
+    const pageSize = this.receiptsPageSize || 50;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    if (this.receiptsPage > totalPages) this.receiptsPage = totalPages;
+    if (this.receiptsPage < 1) this.receiptsPage = 1;
+
     if (label) {
-      label.textContent = `แสดง ${receipts.length.toLocaleString()} รายการ`;
+      label.textContent = `แสดง ${total.toLocaleString()} รายการ`;
     }
 
-    if (receipts.length === 0) {
+    if (total === 0) {
       tbody.innerHTML = `<tr><td colspan="8" class="text-center py-10 text-slate-400">ไม่พบรายการใบเสร็จตามเงื่อนไขที่เลือก</td></tr>`;
+      this.renderReceiptsPagination(0, 1, 1);
       return;
     }
 
-    tbody.innerHTML = receipts.map(r => {
+    const startIdx = (this.receiptsPage - 1) * pageSize;
+    const pageReceipts = receipts.slice(startIdx, startIdx + pageSize);
+
+    tbody.innerHTML = pageReceipts.map(r => {
       const isVoid = r.status === 'VOID';
       const formattedDate = r.ts
         ? new Date(r.ts).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'medium' })
@@ -510,6 +574,7 @@ const ReportsModule = {
         </tr>
       `;
     }).join('');
+    this.renderReceiptsPagination(total, this.receiptsPage, totalPages);
   },
 
   exportReceiptsCsv() {
@@ -551,8 +616,12 @@ const ReportsModule = {
       return { ok: true, receipt: this.receiptCache[receiptNo] };
     }
     UI.showLoading('กำลังโหลดรายละเอียดใบเสร็จ...');
-    const res = await Api.call('sales:receipt', { receiptNo });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('sales:receipt', { receiptNo });
+    } finally {
+      UI.hideLoading();
+    }
     if (res && res.ok && res.receipt) {
       if (!this.receiptCache) this.receiptCache = {};
       this.receiptCache[receiptNo] = res.receipt;
