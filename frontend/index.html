@@ -4169,21 +4169,17 @@
   <div id="posSwitchStationModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
       <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-        <h3 class="font-black text-base text-slate-900">🖥️ สลับเครื่องจุดขาย (Station)</h3>
+        <div>
+          <h3 class="font-black text-base text-slate-900">🖥️ สลับเครื่องจุดขาย (Station)</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">กดเลือกเฉพาะจุดขายที่เปิดลิ้นชักใช้งานอยู่</p>
+        </div>
         <button onclick="UI.closeModal('posSwitchStationModal')" class="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
       </div>
-      <div class="grid grid-cols-3 gap-2">
-        <button type="button" onclick="SalesModule.confirmSwitchStation('POS-01')" class="py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-mono font-bold text-xs border border-slate-200 cursor-pointer">POS-01</button>
-        <button type="button" onclick="SalesModule.confirmSwitchStation('POS-02')" class="py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-mono font-bold text-xs border border-slate-200 cursor-pointer">POS-02</button>
-        <button type="button" onclick="SalesModule.confirmSwitchStation('POS-03')" class="py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-mono font-bold text-xs border border-slate-200 cursor-pointer">POS-03</button>
+      <div id="posSwitchStationList" class="space-y-2 max-h-72 overflow-y-auto pr-1">
+        <!-- Rendered dynamically by sales.js (OPEN drawers only) -->
       </div>
-      <input type="text" id="posSwitchStationInput"
-             onkeydown="if(event.key==='Enter') SalesModule.confirmSwitchStation()"
-             placeholder="ระบุรหัสเครื่อง เช่น POS-01"
-             class="w-full px-3.5 py-2.5 text-sm font-mono font-bold uppercase rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:border-blue-600 focus:bg-white">
-      <div class="flex gap-2">
-        <button type="button" onclick="UI.closeModal('posSwitchStationModal')" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">ยกเลิก</button>
-        <button type="button" onclick="SalesModule.confirmSwitchStation()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm cursor-pointer">สลับเครื่อง</button>
+      <div class="flex justify-end pt-1">
+        <button type="button" onclick="UI.closeModal('posSwitchStationModal')" class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer">ปิด</button>
       </div>
     </div>
   </div>
@@ -4241,22 +4237,22 @@
   <iframe id="receiptPrintIframe" class="hidden"></iframe>
 
   <!-- ================= SCRIPTS ================= -->
-  <script defer src="config.js?v=20261205-v29"></script>
-  <script defer src="js/numberToThai.js?v=20261205-v29"></script>
-  <script defer src="js/sound.js?v=20261205-v29"></script>
-  <script defer src="js/print.js?v=20261205-v29"></script>
-  <script defer src="js/ui.js?v=20261205-v29"></script>
-  <script defer src="js/api.js?v=20261205-v29"></script>
-  <script defer src="js/auth.js?v=20261205-v29"></script>
-  <script defer src="js/modules/launcher.js?v=20261205-v29"></script>
-  <script defer src="js/modules/sales.js?v=20261205-v29"></script>
-  <script defer src="js/modules/stock.js?v=20261205-v29"></script>
-  <script defer src="js/modules/reports.js?v=20261205-v29"></script>
-  <script defer src="js/modules/finance.js?v=20261205-v29"></script>
-  <script defer src="js/modules/admin.js?v=20261205-v29"></script>
-  <script defer src="js/modules/manualData.js?v=20261205-v29"></script>
-  <script defer src="js/modules/manual.js?v=20261205-v29"></script>
-  <script defer src="js/router.js?v=20261205-v29"></script>
+  <script defer src="config.js?v=20261205-v30"></script>
+  <script defer src="js/numberToThai.js?v=20261205-v30"></script>
+  <script defer src="js/sound.js?v=20261205-v30"></script>
+  <script defer src="js/print.js?v=20261205-v30"></script>
+  <script defer src="js/ui.js?v=20261205-v30"></script>
+  <script defer src="js/api.js?v=20261205-v30"></script>
+  <script defer src="js/auth.js?v=20261205-v30"></script>
+  <script defer src="js/modules/launcher.js?v=20261205-v30"></script>
+  <script defer src="js/modules/sales.js?v=20261205-v30"></script>
+  <script defer src="js/modules/stock.js?v=20261205-v30"></script>
+  <script defer src="js/modules/reports.js?v=20261205-v30"></script>
+  <script defer src="js/modules/finance.js?v=20261205-v30"></script>
+  <script defer src="js/modules/admin.js?v=20261205-v30"></script>
+  <script defer src="js/modules/manualData.js?v=20261205-v30"></script>
+  <script defer src="js/modules/manual.js?v=20261205-v30"></script>
+  <script defer src="js/router.js?v=20261205-v30"></script>
 
   <script>
     // System Startup

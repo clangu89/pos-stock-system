@@ -1597,20 +1597,93 @@ const SalesModule = {
 
   // ================= POS DAY & DRAWER CONTROLS =================
 
-  promptSwitchStation() {
-    const current = this.stationId || 'POS-01';
-    const input = document.getElementById('posSwitchStationInput');
-    if (input) input.value = current;
-    UI.openModal('posSwitchStationModal');
-    setTimeout(() => input && input.focus(), 60);
+  getOpenDrawerStations() {
+    const allDrawers = (this.dayDrawerStatus && Array.isArray(this.dayDrawerStatus.allDrawers))
+      ? this.dayDrawerStatus.allDrawers
+      : [];
+    const byStation = new Map();
+    allDrawers.forEach(d => {
+      if (!d || d.status !== 'OPEN') return;
+      const stId = String(d.stationId || '').trim().toUpperCase();
+      if (stId && !byStation.has(stId)) {
+        byStation.set(stId, { ...d, stationId: stId });
+      }
+    });
+    return Array.from(byStation.values()).sort((a, b) => a.stationId.localeCompare(b.stationId));
   },
 
-  async confirmSwitchStation(presetStationId = '') {
-    const current = this.stationId || 'POS-01';
-    const raw = presetStationId || document.getElementById('posSwitchStationInput')?.value || '';
-    const clean = raw.trim().toUpperCase();
+  renderSwitchStationList() {
+    const listEl = document.getElementById('posSwitchStationList');
+    if (!listEl) return;
+
+    const current = String(this.stationId || 'POS-01').trim().toUpperCase();
+    const openStations = this.getOpenDrawerStations();
+
+    if (openStations.length === 0) {
+      listEl.innerHTML = `
+        <div class="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center space-y-3">
+          <div class="text-3xl">🗄️</div>
+          <div class="space-y-1">
+            <div class="text-xs font-bold text-slate-700">ยังไม่มีจุดขายที่เปิดลิ้นชักอยู่ในขณะนี้</div>
+            <div class="text-[11px] text-slate-500">ต้องเปิดลิ้นชักของจุดขายก่อนจึงจะสลับมาใช้งานได้</div>
+          </div>
+          <button type="button" onclick="UI.closeModal('posSwitchStationModal'); SalesModule.openDrawerModal();"
+                  class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition cursor-pointer">
+            🗄️ เปิดลิ้นชักจุดขาย
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = openStations.map(d => {
+      const isCurrent = d.stationId === current;
+      const shiftDisplay = this.escapeHtml(d.shiftLabel || d.shift || 'กะปกติ');
+      const opener = this.escapeHtml(d.openedByName || d.openedBy || '');
+      const safeId = this.escapeHtml(d.stationId);
+      return `
+        <button type="button" onclick="SalesModule.confirmSwitchStation('${safeId}')"
+                class="w-full text-left p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 cursor-pointer ${isCurrent ? 'bg-blue-50/80 border-blue-500 shadow-sm' : 'bg-white border-slate-200 hover:border-blue-500 hover:bg-blue-50/40'}">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="font-mono font-black text-sm text-slate-900">${safeId}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCurrent ? 'bg-blue-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
+                ${isCurrent ? 'กำลังใช้งาน' : '🟢 เปิดอยู่'}
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-500 mt-1 truncate">
+              กะ: <strong class="text-slate-700">${shiftDisplay}</strong>${opener ? ` • ผู้เปิด: ${opener}` : ''}
+            </div>
+          </div>
+          <span class="text-xs font-bold shrink-0 ${isCurrent ? 'text-blue-600' : 'text-slate-400'}">
+            ${isCurrent ? '✓' : 'เลือก →'}
+          </span>
+        </button>
+      `;
+    }).join('');
+  },
+
+  async promptSwitchStation() {
+    this.renderSwitchStationList();
+    UI.openModal('posSwitchStationModal');
+    await this.refreshDayDrawerStatusSilent();
+    this.renderSwitchStationList();
+  },
+
+  async confirmSwitchStation(stationId = '') {
+    const current = String(this.stationId || 'POS-01').trim().toUpperCase();
+    const clean = String(stationId || '').trim().toUpperCase();
+    if (!clean) return;
+
+    const openStations = this.getOpenDrawerStations();
+    const isOpenStation = openStations.some(d => d.stationId === clean);
+    if (!isOpenStation) {
+      UI.showToast(`จุดขาย ${clean} ยังไม่ได้เปิดลิ้นชักอยู่ในขณะนี้`, 'warning');
+      return;
+    }
+
     UI.closeModal('posSwitchStationModal');
-    if (!clean || clean === current) return;
+    if (clean === current) return;
     this.stationId = clean;
     localStorage.setItem(CONFIG.STORAGE_KEYS.STATION_ID, clean);
     const stLabel = document.getElementById('posStationLabel');

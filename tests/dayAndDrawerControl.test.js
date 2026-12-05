@@ -420,11 +420,13 @@ test('Day & Drawer Control: Frontend DOM Elements and Module Functionality', () 
     'id="posDrawerActualCashInput"',
     'id="posDrawerCashDropInput"',
     'id="posDrawerVarianceBadge"',
-    'id="posDrawerVarianceDisplay"'
+    'id="posDrawerVarianceDisplay"',
+    'id="posSwitchStationList"'
   ];
   for (const el of expectedPosElements) {
     assert.ok(html.includes(el), `index.html must contain ${el}`);
   }
+  assert.ok(!html.includes('id="posSwitchStationInput"'), 'posSwitchStationModal should not render manual station input');
 
   // Finance Day Tab & Z-Report
   const expectedFinanceElements = [
@@ -479,6 +481,17 @@ test('Day & Drawer Control: Frontend DOM Elements and Module Functionality', () 
 
   const SalesModule = require('../frontend/js/modules/sales.js');
   assert.strictEqual(typeof SalesModule.promptSwitchStation, 'function');
+  assert.strictEqual(typeof SalesModule.getOpenDrawerStations, 'function');
+  assert.strictEqual(typeof SalesModule.renderSwitchStationList, 'function');
+  SalesModule.dayDrawerStatus = {
+    allDrawers: [
+      { stationId: 'POS-02', status: 'OPEN', shiftLabel: 'กะบ่าย' },
+      { stationId: 'POS-03', status: 'CLOSED', shiftLabel: 'กะเช้า' },
+      { stationId: 'pos-01', status: 'OPEN', shiftLabel: 'กะเช้า' }
+    ]
+  };
+  const openStations = SalesModule.getOpenDrawerStations();
+  assert.deepStrictEqual(openStations.map(d => d.stationId), ['POS-01', 'POS-02']);
   assert.strictEqual(typeof SalesModule.refreshDayDrawerStatus, 'function');
   assert.strictEqual(typeof SalesModule.updateDayDrawerStatusUI, 'function');
   assert.strictEqual(typeof SalesModule.openDrawerModal, 'function');
