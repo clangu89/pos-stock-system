@@ -20,6 +20,14 @@ function formatBangkokDate_(val) {
 
 function ensureFinanceSheets_() {
   if (_financeSheetsEnsured) return;
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      if (CacheService.getScriptCache().get('cache_fin_schema_v2') === '1') {
+        _financeSheetsEnsured = true;
+        return;
+      }
+    }
+  } catch (e) {}
   const ss = getSpreadsheet();
 
   // 1. FinanceTxns
@@ -69,6 +77,12 @@ function ensureFinanceSheets_() {
   ensureSheetColumns_(SHEETS.SALES, ['dayId', 'drawerId']);
   ensureSheetColumns_(SHEETS.FINANCE_TXNS, ['dayId', 'drawerId']);
   ensureSheetColumns_(SHEETS.BUSINESS_DAYS, ['zReportJson']);
+
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      CacheService.getScriptCache().put('cache_fin_schema_v2', '1', 3600);
+    }
+  } catch (e) {}
 
   _financeSheetsEnsured = true;
 }
@@ -1040,14 +1054,16 @@ function getDayAndDrawerStatus(branchId = '', stationId = '', businessDate = '')
     return d.businessDate === targetDate;
   });
 
-  // 4. คำนวณเงินทอนตั้งต้นที่แนะนำ
+  // 4. คำนวณเงินทอนตั้งต้นที่แนะนำ และหาข้อมูลวันปิดล่าสุด
+  const closedDays = branchDays
+    .filter(d => d.status === 'CLOSED')
+    .sort((a, b) => new Date(b.closedAt || b.openedAt || 0) - new Date(a.closedAt || a.openedAt || 0));
+  const lastClosedDay = closedDays.length > 0 ? closedDays[0] : null;
+
   let suggestedFloat = st.openingFloatAmount !== undefined ? st.openingFloatAmount : 1000;
-  if (st.openingFloatMode === 'AUTO_CARRY') {
-    const closedDays = branchDays.filter(d => d.status === 'CLOSED').sort((a, b) => new Date(b.closedAt || b.openedAt || 0) - new Date(a.closedAt || a.openedAt || 0));
-    if (closedDays.length > 0) {
-      const prevCarry = parseFloat(closedDays[0].carryForward);
-      if (!isNaN(prevCarry) && prevCarry >= 0) suggestedFloat = prevCarry;
-    }
+  if (st.openingFloatMode === 'AUTO_CARRY' && lastClosedDay) {
+    const prevCarry = parseFloat(lastClosedDay.carryForward);
+    if (!isNaN(prevCarry) && prevCarry >= 0) suggestedFloat = prevCarry;
   }
 
   return {
@@ -1057,6 +1073,13 @@ function getDayAndDrawerStatus(branchId = '', stationId = '', businessDate = '')
     businessDate: targetDate,
     activeDay: activeDay,
     closedDay: closedDay,
+    lastClosedDay: lastClosedDay ? {
+      dayId: lastClosedDay.dayId,
+      businessDate: lastClosedDay.businessDate,
+      carryForward: parseFloat(lastClosedDay.carryForward) || 0,
+      cashDrop: parseFloat(lastClosedDay.cashDrop) || 0,
+      closedAt: lastClosedDay.closedAt || ''
+    } : null,
     isDayOpen: isDayOpen,
     activeDrawer: activeDrawer,
     isDrawerOpen: isDrawerOpen,
@@ -1070,84 +1093,120 @@ function getDayAndDrawerStatus(branchId = '', stationId = '', businessDate = '')
 }
 
 /**
- * เปิดวันทำการระดับสาขา (Manager / Admin)
+ * รวมข้อมูลตั้งต้นสำหรับระบบการเงินใน 1 Request (ลด Round-trip)
  */
-function openBusinessDay(payload = {}, sessionUser = {}) {
+function getFinanceInitBundle(data = {}, session = {}) {
   ensureFinanceSheets_();
+  const branchId = data.branchId || session.activeBranchId || (session.branchIds && session.branchIds[0]) || 'B01';
+  const stationId = data.stationId || 'POS-01';
+  const businessDate = data.businessDate || '';
+
+  const dayDrawerStatus = getDayAndDrawerStatus(branchId, stationId, businessDate);
+  const settings = getFinanceSettings(data.settingsBranchId || branchId);
+  const branches = getTable(SHEETS.BRANCHES).rows
+    .filter(b => b.active !== false && String(b.active) !== 'false')
+    .map(b => ({ branchId: b.branchId, code: b.code, name: b.name }));
+
+  return {
+    ok: true,
+    branchId: branchId,
+    dayDrawerStatus: dayDrawerStatus,
+    settings: settings,
+    branches: branches,
+    lastClosedDay: dayDrawerStatus.lastClosedDay || null
+  };
+}
+
+/**
+ * Core logic เปิดวันทำการ (ไม่ถือ Lock เพื่อให้เรียกซ้ำภายใน Lock อื่นได้อย่างปลอดภัย)
+ */
+function openBusinessDayCore_(payload = {}, sessionUser = {}) {
   const branchId = String(payload.branchId || 'B01').trim();
   const businessDate = String(payload.businessDate || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd')).trim();
-  const openingFloat = Math.max(0, parseFloat(payload.openingFloat) || 0);
+  let openingFloat = Math.max(0, parseFloat(payload.openingFloat) || 0);
   const openNote = String(payload.note || payload.openNote || '').trim();
 
   const settingsRes = getFinanceSettings(branchId);
   const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (st.allowEditOpeningFloat === false) {
+    const statusInfo = getDayAndDrawerStatus(branchId, 'POS-01', businessDate);
+    openingFloat = Math.max(0, parseFloat(statusInfo.suggestedOpeningFloat) || 0);
+  }
+
+  const existingOpen = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
+  if (existingOpen) {
+    throw new Error(`สาขานี้มีวันทำการที่เปิดค้างอยู่แล้ว (${existingOpen.businessDate} [${existingOpen.dayId}]) กรุณาปิดวันเดิมก่อนเปิดวันใหม่`);
+  }
+
+  const existingClosed = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.businessDate === businessDate && r.status === 'CLOSED');
+  if (existingClosed && st.duplicateClosingPolicy === 'BLOCK') {
+    throw new Error(`วันทำการ [${businessDate}] ของสาขานี้ได้ทำการปิดวันไปแล้ว (นโยบายระบบไม่อนุญาตให้เปิดวันซ้ำ)`);
+  }
+
+  const cleanDate = businessDate.replace(/-/g, '');
+  let dayId = `DAY-${branchId}-${cleanDate}`;
+  if (findRow(SHEETS.BUSINESS_DAYS, r => r.dayId === dayId)) {
+    dayId = `${dayId}_${Date.now().toString(36).slice(-4)}`;
+  }
+
+  const now = new Date().toISOString();
+  const dayRecord = {
+    dayId: dayId,
+    businessDate: businessDate,
+    branchId: branchId,
+    status: 'OPEN',
+    openingFloat: round2_(openingFloat),
+    openedAt: now,
+    openedBy: sessionUser.userId || 'SYSTEM',
+    openedByName: sessionUser.name || sessionUser.username || 'Manager',
+    openNote: openNote,
+    drawerCount: 0,
+    cashSales: 0,
+    transferSales: 0,
+    qrSales: 0,
+    otherSales: 0,
+    cashIncome: 0,
+    cashExpense: 0,
+    drawerCashIn: 0,
+    drawerCashOut: 0,
+    drawerMidDrop: 0,
+    expectedCash: round2_(openingFloat),
+    actualCash: 0,
+    variance: 0,
+    cashDrop: 0,
+    carryForward: round2_(openingFloat),
+    closedAt: '',
+    closedBy: '',
+    closedByName: '',
+    closeNote: '',
+    zReportJson: ''
+  };
+
+  appendRow(SHEETS.BUSINESS_DAYS, dayRecord);
+
+  logAudit(sessionUser.userId, 'OPEN_BUSINESS_DAY', 'BusinessDays', {
+    dayId: dayId,
+    branchId: branchId,
+    businessDate: businessDate,
+    openingFloat: openingFloat
+  });
+
+  return {
+    ok: true,
+    message: `เปิดวันทำการ [${businessDate}] สาขา [${branchId}] สำเร็จ`,
+    day: dayRecord
+  };
+}
+
+/**
+ * เปิดวันทำการระดับสาขา (Manager / Admin)
+ */
+function openBusinessDay(payload = {}, sessionUser = {}) {
+  ensureFinanceSheets_();
+  const lock = acquireScriptLock_(15000);
   try {
-    const existingOpen = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
-    if (existingOpen) {
-      throw new Error(`สาขานี้มีวันทำการที่เปิดค้างอยู่แล้ว (${existingOpen.businessDate} [${existingOpen.dayId}]) กรุณาปิดวันเดิมก่อนเปิดวันใหม่`);
-    }
-
-    const existingClosed = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.businessDate === businessDate && r.status === 'CLOSED');
-    if (existingClosed && st.duplicateClosingPolicy === 'BLOCK') {
-      throw new Error(`วันทำการ [${businessDate}] ของสาขานี้ได้ทำการปิดวันไปแล้ว (นโยบายระบบไม่อนุญาตให้เปิดวันซ้ำ)`);
-    }
-
-    const cleanDate = businessDate.replace(/-/g, '');
-    let dayId = `DAY-${branchId}-${cleanDate}`;
-    if (findRow(SHEETS.BUSINESS_DAYS, r => r.dayId === dayId)) {
-      dayId = `${dayId}_${Date.now().toString(36).slice(-4)}`;
-    }
-
-    const now = new Date().toISOString();
-    const dayRecord = {
-      dayId: dayId,
-      businessDate: businessDate,
-      branchId: branchId,
-      status: 'OPEN',
-      openingFloat: round2_(openingFloat),
-      openedAt: now,
-      openedBy: sessionUser.userId || 'SYSTEM',
-      openedByName: sessionUser.name || sessionUser.username || 'Manager',
-      openNote: openNote,
-      drawerCount: 0,
-      cashSales: 0,
-      transferSales: 0,
-      qrSales: 0,
-      otherSales: 0,
-      cashIncome: 0,
-      cashExpense: 0,
-      drawerCashIn: 0,
-      drawerCashOut: 0,
-      drawerMidDrop: 0,
-      expectedCash: round2_(openingFloat),
-      actualCash: 0,
-      variance: 0,
-      cashDrop: 0,
-      carryForward: round2_(openingFloat),
-      closedAt: '',
-      closedBy: '',
-      closedByName: '',
-      closeNote: '',
-      zReportJson: ''
-    };
-
-    appendRow(SHEETS.BUSINESS_DAYS, dayRecord);
-
-    logAudit(sessionUser.userId, 'OPEN_BUSINESS_DAY', 'BusinessDays', {
-      dayId: dayId,
-      branchId: branchId,
-      businessDate: businessDate,
-      openingFloat: openingFloat
-    });
-
-    return {
-      ok: true,
-      message: `เปิดวันทำการ [${businessDate}] สาขา [${branchId}] สำเร็จ`,
-      day: dayRecord
-    };
+    return openBusinessDayCore_(payload, sessionUser);
   } finally {
     lock.releaseLock();
   }
@@ -1216,6 +1275,11 @@ function getBusinessDayClosePreview(payload = {}) {
   let branchPaidCount = 0;
   let branchVoidCount = 0;
 
+  let unassignedCashSales = 0;
+  let unassignedTransferSales = 0;
+  let unassignedQrSales = 0;
+  let unassignedOtherSales = 0;
+
   salesTable.rows.forEach(s => {
     if (s.branchId !== branchId) return;
     const matchDay = s.dayId ? (s.dayId === targetDay.dayId) : (formatBangkokDate_(s.ts) === targetDay.businessDate);
@@ -1231,6 +1295,13 @@ function getBusinessDayClosePreview(payload = {}) {
       else if (pm === 'TRANSFER') branchTransferSales += t;
       else if (pm === 'QR') branchQrSales += t;
       else branchOtherSales += t;
+
+      if (!s.drawerId) {
+        if (pm === 'CASH') unassignedCashSales += t;
+        else if (pm === 'TRANSFER') unassignedTransferSales += t;
+        else if (pm === 'QR') unassignedQrSales += t;
+        else unassignedOtherSales += t;
+      }
     }
   });
 
@@ -1250,10 +1321,10 @@ function getBusinessDayClosePreview(payload = {}) {
     }
   });
 
-  const effectiveCashSales = dayDrawers.length > 0 ? totalDrawerCashSales : branchCashSales;
-  const effectiveTransferSales = dayDrawers.length > 0 ? totalDrawerTransferSales : branchTransferSales;
-  const effectiveQrSales = dayDrawers.length > 0 ? totalDrawerQrSales : branchQrSales;
-  const effectiveOtherSales = dayDrawers.length > 0 ? totalDrawerOtherSales : branchOtherSales;
+  const effectiveCashSales = dayDrawers.length > 0 ? round2_(totalDrawerCashSales + unassignedCashSales) : branchCashSales;
+  const effectiveTransferSales = dayDrawers.length > 0 ? round2_(totalDrawerTransferSales + unassignedTransferSales) : branchTransferSales;
+  const effectiveQrSales = dayDrawers.length > 0 ? round2_(totalDrawerQrSales + unassignedQrSales) : branchQrSales;
+  const effectiveOtherSales = dayDrawers.length > 0 ? round2_(totalDrawerOtherSales + unassignedOtherSales) : branchOtherSales;
 
   const dayOpeningFloat = parseFloat(targetDay.openingFloat) || 0;
   let expectedCash = 0;
@@ -1263,10 +1334,10 @@ function getBusinessDayClosePreview(payload = {}) {
   let carryForward = 0;
 
   if (dayDrawers.length > 0) {
-    expectedCash = round2_(totalDrawerActualCash + cashIncome - cashExpense);
-    actualCash = round2_(totalDrawerActualCash);
+    expectedCash = round2_(totalDrawerActualCash + unassignedCashSales + cashIncome - cashExpense);
+    actualCash = round2_(totalDrawerActualCash + unassignedCashSales);
     variance = round2_(totalDrawerVariance);
-    cashDrop = round2_(totalDrawerCashDrop);
+    cashDrop = round2_(totalDrawerCashDrop + unassignedCashSales);
     carryForward = round2_(totalDrawerCarryForward);
   } else {
     expectedCash = round2_(dayOpeningFloat + effectiveCashSales + cashIncome - cashExpense);
@@ -1297,6 +1368,12 @@ function getBusinessDayClosePreview(payload = {}) {
     openDrawers: openDrawers,
     closedDrawers: closedDrawers,
     allDrawers: dayDrawers,
+    unassignedSales: {
+      cashSales: round2_(unassignedCashSales),
+      transferSales: round2_(unassignedTransferSales),
+      qrSales: round2_(unassignedQrSales),
+      otherSales: round2_(unassignedOtherSales)
+    },
     cashSales: round2_(effectiveCashSales),
     transferSales: round2_(effectiveTransferSales),
     qrSales: round2_(effectiveQrSales),
@@ -1407,32 +1484,39 @@ function closeBusinessDay(payload = {}, sessionUser = {}) {
     };
 
     const zReportJsonStr = JSON.stringify(zReportObj);
+    const dayPatch = {
+      status: 'CLOSED',
+      drawerCount: preview.drawerCount,
+      cashSales: preview.cashSales,
+      transferSales: preview.transferSales,
+      qrSales: preview.qrSales,
+      otherSales: preview.otherSales,
+      cashIncome: preview.cashIncome,
+      cashExpense: preview.cashExpense,
+      drawerCashIn: preview.drawerCashIn,
+      drawerCashOut: preview.drawerCashOut,
+      drawerMidDrop: preview.drawerMidDrop,
+      expectedCash: preview.expectedCash,
+      actualCash: actualCash,
+      variance: variance,
+      cashDrop: cashDrop,
+      carryForward: carryForward,
+      closedAt: now,
+      closedBy: closedBy,
+      closedByName: closedByName,
+      closeNote: closeNote,
+      zReportJson: zReportJsonStr
+    };
     let updatedDay = null;
-    updateRows(SHEETS.BUSINESS_DAYS, r => r.dayId === preview.dayId, r => {
-      r.status = 'CLOSED';
-      r.drawerCount = preview.drawerCount;
-      r.cashSales = preview.cashSales;
-      r.transferSales = preview.transferSales;
-      r.qrSales = preview.qrSales;
-      r.otherSales = preview.otherSales;
-      r.cashIncome = preview.cashIncome;
-      r.cashExpense = preview.cashExpense;
-      r.drawerCashIn = preview.drawerCashIn;
-      r.drawerCashOut = preview.drawerCashOut;
-      r.drawerMidDrop = preview.drawerMidDrop;
-      r.expectedCash = preview.expectedCash;
-      r.actualCash = actualCash;
-      r.variance = variance;
-      r.cashDrop = cashDrop;
-      r.carryForward = carryForward;
-      r.closedAt = now;
-      r.closedBy = closedBy;
-      r.closedByName = closedByName;
-      r.closeNote = closeNote;
-      r.zReportJson = zReportJsonStr;
-      updatedDay = r;
-      return r;
-    });
+    if (preview.day && preview.day._rowIndex) {
+      updatedDay = updateRowByIndex(SHEETS.BUSINESS_DAYS, preview.day._rowIndex, dayPatch);
+    } else {
+      updateRows(SHEETS.BUSINESS_DAYS, r => r.dayId === preview.dayId, r => {
+        Object.assign(r, dayPatch);
+        updatedDay = r;
+        return r;
+      });
+    }
 
     const yyyymmdd = preview.businessDate.replace(/-/g, '');
     const counterKey = `CLS_${branchId}_${yyyymmdd}`;
@@ -1538,13 +1622,12 @@ function openCashDrawer(payload = {}, sessionUser = {}) {
   const settingsRes = getFinanceSettings(branchId);
   const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lock = acquireScriptLock_(15000);
   try {
     let activeDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
     if (!activeDay) {
       if (st.autoOpenDayOnFirstDrawer) {
-        const dayRes = openBusinessDay({ branchId, openingFloat }, sessionUser);
+        const dayRes = openBusinessDayCore_({ branchId, openingFloat }, sessionUser);
         activeDay = dayRes.day;
       } else {
         throw new Error(`ไม่สามารถเปิดลิ้นชักได้: วันทำการของสาขายังไม่ได้เปิด กรุณาให้ผู้จัดการเปิดวันทำการก่อน`);
@@ -1599,10 +1682,15 @@ function openCashDrawer(payload = {}, sessionUser = {}) {
 
     appendRow(SHEETS.CASH_DRAWERS, drawerRecord);
 
-    updateRows(SHEETS.BUSINESS_DAYS, r => r.dayId === activeDay.dayId, r => {
+    const incDrawerCount = r => {
       r.drawerCount = (parseInt(r.drawerCount) || 0) + 1;
       return r;
-    });
+    };
+    if (activeDay._rowIndex) {
+      updateRowByIndex(SHEETS.BUSINESS_DAYS, activeDay._rowIndex, incDrawerCount);
+    } else {
+      updateRows(SHEETS.BUSINESS_DAYS, r => r.dayId === activeDay.dayId, incDrawerCount);
+    }
 
     logAudit(sessionUser.userId, 'OPEN_CASH_DRAWER', 'CashDrawers', {
       drawerId: drawerId,
@@ -1667,7 +1755,7 @@ function recordDrawerMovement(payload = {}, sessionUser = {}) {
     movements.push(movObj);
 
     let updatedDrawer = null;
-    updateRows(SHEETS.CASH_DRAWERS, r => r.drawerId === drawerId, r => {
+    const applyMov = r => {
       if (type === 'CASH_IN') r.cashIn = round2_((parseFloat(r.cashIn) || 0) + amount);
       else if (type === 'CASH_OUT') r.cashOut = round2_((parseFloat(r.cashOut) || 0) + amount);
       else if (type === 'CASH_DROP') r.midShiftDrop = round2_((parseFloat(r.midShiftDrop) || 0) + amount);
@@ -1682,7 +1770,12 @@ function recordDrawerMovement(payload = {}, sessionUser = {}) {
       r.movementsJson = JSON.stringify(movements);
       updatedDrawer = r;
       return r;
-    });
+    };
+    if (drawer._rowIndex) {
+      updatedDrawer = updateRowByIndex(SHEETS.CASH_DRAWERS, drawer._rowIndex, applyMov);
+    } else {
+      updateRows(SHEETS.CASH_DRAWERS, r => r.drawerId === drawerId, applyMov);
+    }
 
     logAudit(sessionUser.userId, 'DRAWER_MOVEMENT', 'CashDrawers', {
       drawerId: drawerId,
@@ -1811,27 +1904,34 @@ function closeCashDrawer(payload = {}, sessionUser = {}) {
     const carryForward = round2_(Math.max(0, actualCash - cashDrop));
     const now = new Date().toISOString();
 
+    const closeDrawerPatch = {
+      status: 'CLOSED',
+      cashSales: preview.cashSales,
+      transferSales: preview.transferSales,
+      qrSales: preview.qrSales,
+      otherSales: preview.otherSales,
+      saleCount: preview.saleCount,
+      expectedCash: preview.expectedCash,
+      actualCash: round2_(actualCash),
+      variance: variance,
+      cashDrop: round2_(cashDrop),
+      carryForward: carryForward,
+      denomJson: denomJson,
+      closedAt: now,
+      closedBy: sessionUser.userId || 'SYSTEM',
+      closedByName: sessionUser.name || sessionUser.username || 'Cashier',
+      closeNote: closeNote
+    };
     let updatedDrawer = null;
-    updateRows(SHEETS.CASH_DRAWERS, r => r.drawerId === drawerId, r => {
-      r.status = 'CLOSED';
-      r.cashSales = preview.cashSales;
-      r.transferSales = preview.transferSales;
-      r.qrSales = preview.qrSales;
-      r.otherSales = preview.otherSales;
-      r.saleCount = preview.saleCount;
-      r.expectedCash = preview.expectedCash;
-      r.actualCash = round2_(actualCash);
-      r.variance = variance;
-      r.cashDrop = round2_(cashDrop);
-      r.carryForward = carryForward;
-      r.denomJson = denomJson;
-      r.closedAt = now;
-      r.closedBy = sessionUser.userId || 'SYSTEM';
-      r.closedByName = sessionUser.name || sessionUser.username || 'Cashier';
-      r.closeNote = closeNote;
-      updatedDrawer = r;
-      return r;
-    });
+    if (preview.drawer && preview.drawer._rowIndex) {
+      updatedDrawer = updateRowByIndex(SHEETS.CASH_DRAWERS, preview.drawer._rowIndex, closeDrawerPatch);
+    } else {
+      updateRows(SHEETS.CASH_DRAWERS, r => r.drawerId === drawerId, r => {
+        Object.assign(r, closeDrawerPatch);
+        updatedDrawer = r;
+        return r;
+      });
+    }
 
     logAudit(sessionUser.userId, 'CLOSE_CASH_DRAWER', 'CashDrawers', {
       drawerId: drawerId,

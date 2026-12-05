@@ -266,6 +266,13 @@ function routeAction(action, token, data, reqContext) {
   }
 
   // --- Day Control & Cash Drawer Operations ---
+  if (action === 'finance:init') {
+    if (!hasPermission(session, 'finance', 'view') && !hasPermission(session, 'sales', 'view')) {
+      requireAuth(token, 'finance', 'view');
+    }
+    return getFinanceInitBundle(data, session);
+  }
+
   if (action === 'finance:dayStatus') {
     if (!hasPermission(session, 'sales', 'view') && !hasPermission(session, 'finance', 'view')) {
       requireAuth(token, 'sales', 'view');

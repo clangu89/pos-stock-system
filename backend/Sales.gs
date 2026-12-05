@@ -237,9 +237,9 @@ function checkoutSale(payload, sessionUser) {
     };
     appendRow(SHEETS.SALES, saleRecord);
 
-    // Update real-time drawer stats if open
+    // Update real-time drawer stats if open (targeted single-row update)
     if (activeDrawer && activeDrawer.drawerId) {
-      updateRows(SHEETS.CASH_DRAWERS, r => r.drawerId === activeDrawer.drawerId, r => {
+      const applyDrawerSaleDelta = r => {
         const pm = String(payMethod || '').toUpperCase();
         if (pm === 'CASH') {
           r.cashSales = round2_((parseFloat(r.cashSales) || 0) + grandTotal);
@@ -253,12 +253,17 @@ function checkoutSale(payload, sessionUser) {
         }
         r.saleCount = (parseInt(r.saleCount) || 0) + 1;
         return r;
-      });
+      };
+      if (activeDrawer._rowIndex) {
+        updateRowByIndex(SHEETS.CASH_DRAWERS, activeDrawer._rowIndex, applyDrawerSaleDelta);
+      } else {
+        updateRows(SHEETS.CASH_DRAWERS, r => r.drawerId === activeDrawer.drawerId, applyDrawerSaleDelta);
+      }
     }
 
-    // Update real-time day stats if open
+    // Update real-time day stats if open (targeted single-row update)
     if (activeDay && activeDay.dayId) {
-      updateRows(SHEETS.BUSINESS_DAYS, r => r.dayId === activeDay.dayId, r => {
+      const applyDaySaleDelta = r => {
         const pm = String(payMethod || '').toUpperCase();
         if (pm === 'CASH') {
           r.cashSales = round2_((parseFloat(r.cashSales) || 0) + grandTotal);
@@ -270,7 +275,12 @@ function checkoutSale(payload, sessionUser) {
           r.otherSales = round2_((parseFloat(r.otherSales) || 0) + grandTotal);
         }
         return r;
-      });
+      };
+      if (activeDay._rowIndex) {
+        updateRowByIndex(SHEETS.BUSINESS_DAYS, activeDay._rowIndex, applyDaySaleDelta);
+      } else {
+        updateRows(SHEETS.BUSINESS_DAYS, r => r.dayId === activeDay.dayId, applyDaySaleDelta);
+      }
     }
 
     // 7. Record Sale Items
@@ -339,16 +349,84 @@ function voidReceipt(receiptNo, reason, sessionUser) {
       throw new Error(`ใบเสร็จเลขที่ ${receiptNo} ได้ถูกยกเลิกไปแล้วก่อนหน้านี้`);
     }
 
+    // Enforce lockLedgerAfterDayClose if day is CLOSED
+    if (typeof getFinanceSettings === 'function') {
+      const settingsRes = getFinanceSettings(sale.branchId || 'B01');
+      const st = settingsRes.effective || {};
+      if (st.lockLedgerAfterDayClose) {
+        let closedDay = null;
+        if (sale.dayId) {
+          closedDay = findRow(SHEETS.BUSINESS_DAYS, r => r.dayId === sale.dayId && r.status === 'CLOSED');
+        } else if (sale.ts) {
+          let saleDateStr = '';
+          try {
+            saleDateStr = Utilities.formatDate(new Date(sale.ts), 'Asia/Bangkok', 'yyyy-MM-dd');
+          } catch (e) {
+            saleDateStr = new Date(new Date(sale.ts).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+          }
+          closedDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === sale.branchId && r.businessDate === saleDateStr && r.status === 'CLOSED');
+        }
+        if (closedDay) {
+          throw new Error(`ไม่สามารถยกเลิกใบเสร็จได้: วันทำการ [${closedDay.businessDate}] ได้ถูกปิดวันเรียบร้อยแล้ว`);
+        }
+      }
+    }
+
     const now = new Date().toISOString();
 
-    // Mark as VOID
-    updateRows(SHEETS.SALES, r => r.receiptNo === receiptNo, r => {
-      r.status = 'VOID';
-      r.voidBy = sessionUser.userId;
-      r.voidAt = now;
-      r.voidReason = reason;
-      return r;
-    });
+    // Mark as VOID (targeted row write)
+    const voidPatch = {
+      status: 'VOID',
+      voidBy: sessionUser.userId,
+      voidAt: now,
+      voidReason: reason
+    };
+    if (sale._rowIndex) {
+      updateRowByIndex(SHEETS.SALES, sale._rowIndex, voidPatch);
+    } else {
+      updateRows(SHEETS.SALES, r => r.receiptNo === receiptNo, r => Object.assign(r, voidPatch));
+    }
+
+    // Decrement open drawer & business day totals to keep Z-Report and drawer cash accurate
+    const saleTotal = round2_(parseFloat(sale.total) || 0);
+    const pm = String(sale.payMethod || '').toUpperCase();
+
+    if (sale.drawerId) {
+      const drw = findRow(SHEETS.CASH_DRAWERS, r => r.drawerId === sale.drawerId);
+      if (drw && drw.status === 'OPEN') {
+        const revertDrawerSale = r => {
+          if (pm === 'CASH') {
+            r.cashSales = round2_(Math.max(0, (parseFloat(r.cashSales) || 0) - saleTotal));
+            r.expectedCash = round2_(Math.max(0, (parseFloat(r.expectedCash) || 0) - saleTotal));
+          } else if (pm === 'TRANSFER') {
+            r.transferSales = round2_(Math.max(0, (parseFloat(r.transferSales) || 0) - saleTotal));
+          } else if (pm === 'QR') {
+            r.qrSales = round2_(Math.max(0, (parseFloat(r.qrSales) || 0) - saleTotal));
+          } else {
+            r.otherSales = round2_(Math.max(0, (parseFloat(r.otherSales) || 0) - saleTotal));
+          }
+          r.saleCount = Math.max(0, (parseInt(r.saleCount) || 0) - 1);
+          return r;
+        };
+        if (drw._rowIndex) updateRowByIndex(SHEETS.CASH_DRAWERS, drw._rowIndex, revertDrawerSale);
+        else updateRows(SHEETS.CASH_DRAWERS, r => r.drawerId === drw.drawerId, revertDrawerSale);
+      }
+    }
+
+    if (sale.dayId) {
+      const bDay = findRow(SHEETS.BUSINESS_DAYS, r => r.dayId === sale.dayId);
+      if (bDay && bDay.status === 'OPEN') {
+        const revertDaySale = r => {
+          if (pm === 'CASH') r.cashSales = round2_(Math.max(0, (parseFloat(r.cashSales) || 0) - saleTotal));
+          else if (pm === 'TRANSFER') r.transferSales = round2_(Math.max(0, (parseFloat(r.transferSales) || 0) - saleTotal));
+          else if (pm === 'QR') r.qrSales = round2_(Math.max(0, (parseFloat(r.qrSales) || 0) - saleTotal));
+          else r.otherSales = round2_(Math.max(0, (parseFloat(r.otherSales) || 0) - saleTotal));
+          return r;
+        };
+        if (bDay._rowIndex) updateRowByIndex(SHEETS.BUSINESS_DAYS, bDay._rowIndex, revertDaySale);
+        else updateRows(SHEETS.BUSINESS_DAYS, r => r.dayId === bDay.dayId, revertDaySale);
+      }
+    }
 
     // Return items back into stock
     const saleItems = findRows(SHEETS.SALE_ITEMS, r => r.receiptNo === receiptNo);

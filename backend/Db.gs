@@ -39,7 +39,8 @@ const SCRIPT_CACHE_KEYS = {
   PRODUCTS: 'cache_table_products',
   BRANCHES: 'cache_table_branches',
   RECEIPT_TEXTS: 'cache_table_receipt_texts',
-  CONFIG: 'cache_table_config'
+  CONFIG: 'cache_table_config',
+  ROLES: 'cache_table_roles'
 };
 
 function getScriptCacheJson_(key) {
@@ -161,6 +162,12 @@ function getTable(sheetName) {
       _tableCache[sheetName] = cached;
       return cached;
     }
+  } else if (sheetName === SHEETS.ROLES) {
+    const cached = getScriptCacheJson_(SCRIPT_CACHE_KEYS.ROLES);
+    if (cached) {
+      _tableCache[sheetName] = cached;
+      return cached;
+    }
   }
 
   const sheet = getSheet(sheetName);
@@ -187,6 +194,7 @@ function getTable(sheetName) {
   if (sheetName === SHEETS.PRODUCTS) setScriptCacheJson_(SCRIPT_CACHE_KEYS.PRODUCTS, result);
   else if (sheetName === SHEETS.BRANCHES) setScriptCacheJson_(SCRIPT_CACHE_KEYS.BRANCHES, result);
   else if (sheetName === SHEETS.RECEIPT_TEXTS) setScriptCacheJson_(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS, result);
+  else if (sheetName === SHEETS.ROLES) setScriptCacheJson_(SCRIPT_CACHE_KEYS.ROLES, result);
 
   return result;
 }
@@ -206,8 +214,7 @@ function findRow(sheetName, predicate) {
   return null;
 }
 
-function appendRows(sheetName, rowObjs) {
-  if (!rowObjs || rowObjs.length === 0) return;
+function invalidateSheetCaches_(sheetName) {
   delete _tableCache[sheetName];
   if (sheetName === SHEETS.CONFIG) {
     _configCache = null;
@@ -218,7 +225,14 @@ function appendRows(sheetName, rowObjs) {
     removeScriptCacheKey_(SCRIPT_CACHE_KEYS.BRANCHES);
   } else if (sheetName === SHEETS.RECEIPT_TEXTS) {
     removeScriptCacheKey_(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS);
+  } else if (sheetName === SHEETS.ROLES) {
+    removeScriptCacheKey_(SCRIPT_CACHE_KEYS.ROLES);
   }
+}
+
+function appendRows(sheetName, rowObjs) {
+  if (!rowObjs || rowObjs.length === 0) return;
+  invalidateSheetCaches_(sheetName);
   const sheet = getSheet(sheetName);
   const headers = getSheetHeaders_(sheetName, sheet);
 
@@ -263,20 +277,39 @@ function updateRows(sheetName, predicate, updaterFn) {
   }
 
   if (updatedCount > 0) {
-    delete _tableCache[sheetName];
-    if (sheetName === SHEETS.CONFIG) {
-      _configCache = null;
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.CONFIG);
-    } else if (sheetName === SHEETS.PRODUCTS) {
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.PRODUCTS);
-    } else if (sheetName === SHEETS.BRANCHES) {
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.BRANCHES);
-    } else if (sheetName === SHEETS.RECEIPT_TEXTS) {
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS);
-    }
+    invalidateSheetCaches_(sheetName);
     sheet.getRange(1, 1, data.length, headers.length).setValues(data);
   }
   return updatedCount;
+}
+
+/**
+ * อัปเดตเฉพาะแถวที่ระบุด้วย 1-based _rowIndex (หลีกเลี่ยงการอ่านและเขียนทับทั้งชีต)
+ */
+function updateRowByIndex(sheetName, rowIndex, patchOrFn) {
+  if (!rowIndex || rowIndex < 2) return false;
+  const sheet = getSheet(sheetName);
+  const headers = getSheetHeaders_(sheetName, sheet);
+  if (!headers || headers.length === 0) return false;
+
+  const rowValues = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
+  const rowObj = {};
+  for (let j = 0; j < headers.length; j++) {
+    rowObj[headers[j]] = rowValues[j];
+  }
+  rowObj._rowIndex = rowIndex;
+
+  const updated = typeof patchOrFn === 'function'
+    ? (patchOrFn(rowObj) || rowObj)
+    : Object.assign({}, rowObj, patchOrFn || {});
+
+  const outRow = headers.map(h => {
+    const v = updated[h];
+    return v === undefined || v === null ? '' : v;
+  });
+  sheet.getRange(rowIndex, 1, 1, headers.length).setValues([outRow]);
+  invalidateSheetCaches_(sheetName);
+  return updated;
 }
 
 function deleteRows(sheetName, predicate) {
@@ -299,17 +332,7 @@ function deleteRows(sheetName, predicate) {
     }
   }
   if (deletedCount > 0) {
-    delete _tableCache[sheetName];
-    if (sheetName === SHEETS.CONFIG) {
-      _configCache = null;
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.CONFIG);
-    } else if (sheetName === SHEETS.PRODUCTS) {
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.PRODUCTS);
-    } else if (sheetName === SHEETS.BRANCHES) {
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.BRANCHES);
-    } else if (sheetName === SHEETS.RECEIPT_TEXTS) {
-      removeScriptCacheKey_(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS);
-    }
+    invalidateSheetCaches_(sheetName);
   }
   return deletedCount;
 }
@@ -358,6 +381,11 @@ function normalizeThaiPhone_(v) {
 
 function loadAllConfigs_() {
   if (_configCache) return _configCache;
+  const cached = getScriptCacheJson_(SCRIPT_CACHE_KEYS.CONFIG);
+  if (cached) {
+    _configCache = cached;
+    return _configCache;
+  }
   const table = getTable(SHEETS.CONFIG);
   const map = {};
   for (let i = 0; i < table.rows.length; i++) {
@@ -367,6 +395,7 @@ function loadAllConfigs_() {
     }
   }
   _configCache = map;
+  setScriptCacheJson_(SCRIPT_CACHE_KEYS.CONFIG, map, 1800);
   return _configCache;
 }
 

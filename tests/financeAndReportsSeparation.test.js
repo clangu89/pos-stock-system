@@ -319,8 +319,8 @@ test('Finance & Reports Separation: Frontend UI Integrity & 5 Launcher Cards', (
   // 6. Scripts import finance.js and router has finance route
   assert.ok(/src="js\/modules\/finance\.js\?v=[\w-]+"/.test(indexHtml));
   const routerJs = fs.readFileSync(path.join(frontendDir, 'js', 'router.js'), 'utf8');
-  assert.ok(routerJs.includes("hash === 'finance' && !Auth.hasPerm('finance', 'view')"));
-  assert.ok(routerJs.includes("FinanceModule.activate()"));
+  assert.ok(routerJs.includes("hash.startsWith('finance') && !Auth.hasPerm('finance', 'view')"));
+  assert.ok(/FinanceModule\.activate\(/.test(routerJs));
 
   // 7. Admin roles matrix includes finance column
   const adminJs = fs.readFileSync(path.join(frontendDir, 'js', 'modules', 'admin.js'), 'utf8');

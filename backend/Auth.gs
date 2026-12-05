@@ -3,12 +3,17 @@ function normalizeRolePermissions_(roleId, permissionsObj) {
   const isPrivileged = (roleId === 'admin' || roleId === 'manager');
   if (p.finance === undefined) {
     if (isPrivileged) {
-      p.finance = { view: true, create: true, close: true, void: true, settings: true };
+      p.finance = { view: true, create: true, close: true, void: true, settings: true, dayControl: true };
     } else {
-      p.finance = { view: false, create: false, close: false, void: false, settings: false };
+      p.finance = { view: false, create: false, close: false, void: false, settings: false, dayControl: false };
     }
-  } else if (p.finance.settings === undefined) {
-    p.finance.settings = isPrivileged;
+  } else {
+    if (p.finance.settings === undefined) {
+      p.finance.settings = isPrivileged;
+    }
+    if (p.finance.dayControl === undefined) {
+      p.finance.dayControl = isPrivileged;
+    }
   }
   return p;
 }
@@ -88,40 +93,23 @@ function loginUser(username, password, clientInfo = {}) {
   const sessionHours = parseInt(getConfig('SESSION_EXPIRE_HOURS', '12'), 10) || 12;
   const expiresAt = new Date(now.getTime() + sessionHours * 3600000).toISOString();
 
-  // Reset failCount and update lastLogin
-  updateRows(SHEETS.USERS, r => r.userId === user.userId, r => {
-    r.failCount = 0;
-    r.lockedUntil = '';
-    r.lastLogin = now.toISOString();
-    return r;
-  });
-
-  // Save session to sheet
-  appendRow(SHEETS.SESSIONS, {
-    token: token,
-    userId: user.userId,
-    createdAt: now.toISOString(),
-    expiresAt: expiresAt,
-    userAgent: clientInfo.userAgent || '',
-    ip: clientInfo.ip || ''
-  });
-
-  // Fetch role and permissions
-  const role = findRow(SHEETS.ROLES, r => r.roleId === user.roleId) || {
-    roleId: user.roleId,
-    roleName: user.roleId,
-    permissions: '{}'
-  };
-
-  let permissions = {};
-  try {
-    permissions = typeof role.permissions === 'string' ? JSON.parse(role.permissions || '{}') : (role.permissions || {});
-  } catch (e) {
-    permissions = {};
+  // Reset failCount and update lastLogin (targeted row write)
+  if (user._rowIndex) {
+    updateRowByIndex(SHEETS.USERS, user._rowIndex, {
+      failCount: 0,
+      lockedUntil: '',
+      lastLogin: now.toISOString()
+    });
+  } else {
+    updateRows(SHEETS.USERS, r => r.userId === user.userId, r => {
+      r.failCount = 0;
+      r.lockedUntil = '';
+      r.lastLogin = now.toISOString();
+      return r;
+    });
   }
-  permissions = normalizeRolePermissions_(user.roleId, permissions);
 
-  // Branches authorization
+  // Branches authorization (resolve before persisting session)
   const userBranchIds = String(user.branchIds || '').split(',').map(b => b.trim()).filter(Boolean);
   const hasAllBranches = userBranchIds.includes('*') || user.roleId === 'admin';
   const allBranches = getTable(SHEETS.BRANCHES).rows;
@@ -144,6 +132,33 @@ function loginUser(username, password, clientInfo = {}) {
   if (branchRecord.active === false || String(branchRecord.active) === 'false') {
     throw new Error(`สาขา "${branchRecord.name}" ถูกปิดใช้งานชั่วคราว ไม่สามารถเข้าสู่ระบบได้`);
   }
+
+  // Save session to sheet (with activeBranchId)
+  ensureSheetColumns_(SHEETS.SESSIONS, ['activeBranchId']);
+  appendRow(SHEETS.SESSIONS, {
+    token: token,
+    userId: user.userId,
+    createdAt: now.toISOString(),
+    expiresAt: expiresAt,
+    userAgent: clientInfo.userAgent || '',
+    ip: clientInfo.ip || '',
+    activeBranchId: activeBranchId
+  });
+
+  // Fetch role and permissions
+  const role = findRow(SHEETS.ROLES, r => r.roleId === user.roleId) || {
+    roleId: user.roleId,
+    roleName: user.roleId,
+    permissions: '{}'
+  };
+
+  let permissions = {};
+  try {
+    permissions = typeof role.permissions === 'string' ? JSON.parse(role.permissions || '{}') : (role.permissions || {});
+  } catch (e) {
+    permissions = {};
+  }
+  permissions = normalizeRolePermissions_(user.roleId, permissions);
 
   // Filter accessible branches for user
   const accessibleBranches = allBranches
@@ -224,6 +239,13 @@ function switchActiveBranch(token, newBranchId) {
 
   session.activeBranchId = cleanBranchId;
 
+  // Persist activeBranchId in Sessions sheet
+  const sessRow = findRow(SHEETS.SESSIONS, r => r.token === token);
+  if (sessRow && sessRow._rowIndex) {
+    ensureSheetColumns_(SHEETS.SESSIONS, ['activeBranchId']);
+    updateRowByIndex(SHEETS.SESSIONS, sessRow._rowIndex, { activeBranchId: cleanBranchId });
+  }
+
   // Update cache
   try {
     const cache = CacheService.getScriptCache();
@@ -286,6 +308,10 @@ function verifySession(token) {
   } catch (e) {
     permissions = {};
   }
+  permissions = normalizeRolePermissions_(user.roleId, permissions);
+
+  const userBranchIds = String(user.branchIds || '').split(',').map(b => b.trim()).filter(Boolean);
+  const restoredBranchId = String(sessionRow.activeBranchId || '').trim() || (userBranchIds[0] || 'B01');
 
   const sessionPayload = {
     userId: user.userId,
@@ -294,7 +320,8 @@ function verifySession(token) {
     roleId: user.roleId,
     roleName: role.roleName,
     permissions: permissions,
-    branchIds: String(user.branchIds || '').split(',').map(b => b.trim()).filter(Boolean),
+    branchIds: userBranchIds,
+    activeBranchId: restoredBranchId,
     expiresAt: sessionRow.expiresAt
   };
 

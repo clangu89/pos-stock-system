@@ -5,7 +5,7 @@
 const DB_SCHEMAS = {
     [SHEETS.USERS]: ['userId', 'username', 'passHash', 'salt', 'name', 'roleId', 'branchIds', 'active', 'lastLogin', 'failCount', 'lockedUntil', 'createdAt'],
     [SHEETS.ROLES]: ['roleId', 'roleName', 'description', 'permissions', 'createdAt'],
-    [SHEETS.SESSIONS]: ['token', 'userId', 'createdAt', 'expiresAt', 'userAgent', 'ip'],
+    [SHEETS.SESSIONS]: ['token', 'userId', 'createdAt', 'expiresAt', 'userAgent', 'ip', 'activeBranchId'],
     [SHEETS.BRANCHES]: ['branchId', 'code', 'name', 'address', 'phone', 'taxId', 'active', 'createdAt'],
     [SHEETS.CATEGORIES]: ['categoryId', 'name', 'color', 'sortOrder'],
     [SHEETS.UNITS]: ['unitId', 'name'],
@@ -50,6 +50,7 @@ function setupDatabase() {
   }
 
   // Ensure newly added columns on existing sheets
+  ensureSheetColumns_(SHEETS.SESSIONS, ['activeBranchId']);
   ensureSheetColumns_(SHEETS.SALES, ['dayId', 'drawerId']);
   ensureSheetColumns_(SHEETS.FINANCE_TXNS, ['dayId', 'drawerId']);
   ensureSheetColumns_(SHEETS.BUSINESS_DAYS, ['zReportJson']);
