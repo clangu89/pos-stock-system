@@ -11,17 +11,16 @@ const ReportsModule = {
   cachedDailyList: [],
   cachedTopSelling: [],
   cachedValuation: null,
+  receiptCache: {},
 
   async activate() {
     this.setDefaultDates();
-    await this.loadBranches();
-    if (this.currentTab === 'receipts') {
-      await this.fetchReceipts();
-    } else if (this.currentTab === 'stock') {
-      await this.fetchStockValuation();
-    } else {
-      await this.generateReport();
-    }
+    const tabPromise = this.currentTab === 'receipts'
+      ? this.fetchReceipts()
+      : this.currentTab === 'stock'
+        ? this.fetchStockValuation()
+        : this.generateReport();
+    await Promise.all([this.loadBranches(), tabPromise]);
   },
 
   switchTab(tabName) {
@@ -88,22 +87,31 @@ const ReportsModule = {
     if (recEndEl && !recEndEl.value) recEndEl.value = format(today);
   },
 
+  populateBranchSelects() {
+    const optionsHtml = '<option value="">ทุกสาขา</option>' + this.branches.map(b => `
+      <option value="${b.branchId}">${b.name}</option>
+    `).join('');
+
+    const repSelect = document.getElementById('reportBranchSelect');
+    if (repSelect) repSelect.innerHTML = optionsHtml;
+
+    const valSelect = document.getElementById('reportStockValuationBranchSelect');
+    if (valSelect) valSelect.innerHTML = optionsHtml;
+
+    const recSelect = document.getElementById('receiptBranchSelect');
+    if (recSelect) recSelect.innerHTML = optionsHtml;
+  },
+
   async loadBranches() {
+    if (typeof Auth !== 'undefined' && Array.isArray(Auth.accessibleBranches) && Auth.accessibleBranches.length > 0) {
+      this.branches = Auth.accessibleBranches;
+      this.populateBranchSelects();
+      return;
+    }
     const res = await Api.call('admin:branches');
     if (res && res.ok && res.branches) {
       this.branches = res.branches;
-      const optionsHtml = '<option value="">ทุกสาขา</option>' + this.branches.map(b => `
-        <option value="${b.branchId}">${b.name}</option>
-      `).join('');
-
-      const repSelect = document.getElementById('reportBranchSelect');
-      if (repSelect) repSelect.innerHTML = optionsHtml;
-
-      const valSelect = document.getElementById('reportStockValuationBranchSelect');
-      if (valSelect) valSelect.innerHTML = optionsHtml;
-
-      const recSelect = document.getElementById('receiptBranchSelect');
-      if (recSelect) recSelect.innerHTML = optionsHtml;
+      this.populateBranchSelects();
     }
   },
 
@@ -538,12 +546,23 @@ const ReportsModule = {
 
   // ================= RECEIPT DETAIL MODAL & REPRINT =================
 
-  async openReceiptDetail(receiptNo) {
-    if (!receiptNo) return;
+  async getReceiptCached(receiptNo) {
+    if (this.receiptCache && this.receiptCache[receiptNo]) {
+      return { ok: true, receipt: this.receiptCache[receiptNo] };
+    }
     UI.showLoading('กำลังโหลดรายละเอียดใบเสร็จ...');
-
     const res = await Api.call('sales:receipt', { receiptNo });
     UI.hideLoading();
+    if (res && res.ok && res.receipt) {
+      if (!this.receiptCache) this.receiptCache = {};
+      this.receiptCache[receiptNo] = res.receipt;
+    }
+    return res;
+  },
+
+  async openReceiptDetail(receiptNo) {
+    if (!receiptNo) return;
+    const res = await this.getReceiptCached(receiptNo);
 
     if (!res || !res.ok || !res.receipt) {
       UI.showToast('ไม่พบข้อมูลใบเสร็จที่ระบุ', 'error');
@@ -654,10 +673,7 @@ const ReportsModule = {
 
   async reprintReceipt(receiptNo) {
     if (!receiptNo) return;
-    UI.showLoading('กำลังโหลดข้อมูลใบเสร็จเพื่อพิมพ์ซ้ำ...');
-
-    const res = await Api.call('sales:receipt', { receiptNo });
-    UI.hideLoading();
+    const res = await this.getReceiptCached(receiptNo);
 
     if (res && res.ok && res.receipt) {
       const { sale, items, store } = res.receipt;

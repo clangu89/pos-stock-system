@@ -324,19 +324,31 @@ const PrintManager = {
       document.body.appendChild(printFrame);
     }
 
-    const doc = printFrame.contentWindow.document;
-    doc.open();
-    doc.write(htmlContent);
-    doc.close();
-
-    setTimeout(() => {
+    let printed = false;
+    let fallbackTimer = null;
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      printFrame.removeEventListener('load', triggerPrint);
       try {
         printFrame.contentWindow.focus();
         printFrame.contentWindow.print();
       } catch (e) {
         console.error('Direct print failed:', e);
       }
-    }, 250);
+    };
+
+    printFrame.addEventListener('load', triggerPrint);
+    fallbackTimer = setTimeout(triggerPrint, 400);
+
+    const doc = printFrame.contentWindow.document;
+    doc.open();
+    doc.write(htmlContent);
+    doc.close();
   },
 
   printReceiptDirect(sale, items, store, profile) {

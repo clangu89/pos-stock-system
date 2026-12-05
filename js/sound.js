@@ -59,7 +59,6 @@ const SoundManager = {
 
   init() {
     this.loadSettings();
-    this.initAudioContext();
     this.initSpeechSynthesis();
   },
 
@@ -120,8 +119,7 @@ const SoundManager = {
 
     window.speechSynthesis.onvoiceschanged = refresh;
     refresh();
-    setTimeout(refresh, 500);
-    setTimeout(refresh, 1500);
+    setTimeout(refresh, 400);
   },
 
   getAvailableVoices() {

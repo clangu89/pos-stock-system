@@ -5,6 +5,7 @@
 const ManualModule = {
   currentCategory: 'all',
   searchQuery: '',
+  _searchTimer: null,
 
   activate() {
     this.render();
@@ -18,8 +19,12 @@ const ManualModule = {
     if (searchInput && !searchInput._bound) {
       searchInput._bound = true;
       searchInput.addEventListener('input', (e) => {
-        this.searchQuery = e.target.value.trim().toLowerCase();
-        this.renderTopics();
+        const val = e.target.value.trim().toLowerCase();
+        if (this._searchTimer) clearTimeout(this._searchTimer);
+        this._searchTimer = setTimeout(() => {
+          this.searchQuery = val;
+          this.renderTopics();
+        }, 150);
       });
     }
   },
@@ -31,6 +36,10 @@ const ManualModule = {
   },
 
   clearSearch() {
+    if (this._searchTimer) {
+      clearTimeout(this._searchTimer);
+      this._searchTimer = null;
+    }
     this.searchQuery = '';
     const searchInput = document.getElementById('manualSearchInput');
     if (searchInput) searchInput.value = '';
