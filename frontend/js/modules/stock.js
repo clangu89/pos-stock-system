@@ -30,8 +30,15 @@ const StockModule = {
     this.currentTab = tabName;
     document.querySelectorAll('.stock-tab-btn').forEach(b => {
       const isAct = b.dataset.tab === tabName;
-      b.className = `stock-tab-btn px-4 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer ${isAct ? 'bg-emerald-600 text-white shadow-md' : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'}`;
+      b.className = isAct
+        ? 'stock-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer bg-emerald-600 text-white shadow-md'
+        : 'stock-tab-btn w-full px-3.5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2.5 transition text-left cursor-pointer text-slate-600 hover:text-slate-900 hover:bg-slate-100/80';
     });
+
+    const mobileSelect = document.getElementById('stockMobileTabSelect');
+    if (mobileSelect && mobileSelect.value !== tabName) {
+      mobileSelect.value = tabName;
+    }
 
     document.querySelectorAll('.stock-tab-content').forEach(c => {
       c.classList.add('hidden');
