@@ -58,16 +58,18 @@ const ManualModule = {
 
     const allCategories = ['all', ...new Set(ManualData.topics.map(t => t.category))];
     
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
     container.innerHTML = allCategories.map(cat => {
       const isSelected = this.currentCategory === cat;
-      const label = cat === 'all' ? '📌 ทั้งหมด' : cat;
+      const safeCat = esc(cat);
+      const label = cat === 'all' ? '📌 ทั้งหมด' : safeCat;
       const activeClass = isSelected 
         ? 'bg-blue-600 text-white font-extrabold shadow-sm' 
         : 'bg-white text-slate-700 hover:bg-slate-100 font-bold border border-slate-200';
 
       return `
         <button type="button" 
-                onclick="ManualModule.selectCategory('${cat}')" 
+                onclick="ManualModule.selectCategory('${safeCat}')" 
                 class="px-3.5 py-1.5 rounded-2xl text-xs transition cursor-pointer whitespace-nowrap ${activeClass}">
           ${label}
         </button>
@@ -78,11 +80,12 @@ const ManualModule = {
   renderShortcutsList() {
     const container = document.getElementById('manualQuickShortcuts');
     if (!container || typeof ManualData === 'undefined') return;
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
 
     container.innerHTML = ManualData.shortcuts.map(s => `
       <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-0">
-        <span class="font-bold text-slate-700">${s.description}</span>
-        <kbd class="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono font-bold text-slate-800 text-[11px] shadow-2xs">${s.key}</kbd>
+        <span class="font-bold text-slate-700">${esc(s.description)}</span>
+        <kbd class="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono font-bold text-slate-800 text-[11px] shadow-2xs">${esc(s.key)}</kbd>
       </div>
     `).join('');
   },
@@ -188,35 +191,39 @@ const ManualModule = {
       return;
     }
 
-    container.innerHTML = filtered.map(t => `
-      <article id="manual_topic_${t.id}" class="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 shadow-sm hover:shadow-md transition scroll-mt-20">
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
+    container.innerHTML = filtered.map(t => {
+      const safeId = esc(t.id);
+      return `
+      <article id="manual_topic_${safeId}" class="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 shadow-sm hover:shadow-md transition scroll-mt-20">
         <div class="flex items-center justify-between gap-3 mb-3 border-b border-slate-100 pb-3">
           <div class="flex items-center gap-3">
             <span class="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center text-xl shrink-0">
-              ${t.icon}
+              ${esc(t.icon)}
             </span>
             <div>
               <span class="text-[10px] font-bold tracking-wider text-blue-600 uppercase bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">
-                ${t.category}
+                ${esc(t.category)}
               </span>
-              <h3 class="text-lg font-black text-slate-900 mt-1">${t.title}</h3>
+              <h3 class="text-lg font-black text-slate-900 mt-1">${esc(t.title)}</h3>
             </div>
           </div>
-          <button type="button" onclick="navigator.clipboard.writeText(window.location.origin + window.location.pathname + '#manual_' + '${t.id}'); UI.showToast('คัดลอกลิงก์หัวข้อแล้ว', 'success');"
+          <button type="button" onclick="navigator.clipboard.writeText(window.location.origin + window.location.pathname + '#manual_' + '${safeId}'); UI.showToast('คัดลอกลิงก์หัวข้อแล้ว', 'success');"
                   title="คัดลอกลิงก์หัวข้อนี้" class="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer text-xs">
             🔗
           </button>
         </div>
         
         <p class="text-xs font-semibold text-slate-500 mb-4 bg-slate-50 p-3 rounded-2xl border border-slate-100">
-          💡 ${t.summary}
+          💡 ${esc(t.summary)}
         </p>
 
         <div class="manual-content text-slate-700 leading-relaxed space-y-2 text-xs">
           ${this.formatContent(t.content)}
         </div>
       </article>
-    `).join('');
+    `;
+    }).join('');
   },
 
   scrollToTopic(topicId) {

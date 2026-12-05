@@ -15,6 +15,21 @@ const Router = {
         e.preventDefault();
         this.navigate('manual');
       } else if (e.key === 'Escape') {
+        const openModals = Array.from(document.querySelectorAll('.fixed.inset-0.flex:not(.hidden)')).filter(m => m.id !== 'globalLoadingOverlay');
+        if (openModals.length > 0) {
+          e.preventDefault();
+          const topModal = openModals[openModals.length - 1];
+          if (topModal.id === 'confirmModal') {
+            const cancelBtn = document.getElementById('confirmModalCancelBtn');
+            if (cancelBtn) cancelBtn.click();
+          } else if (typeof UI !== 'undefined' && typeof UI.closeModal === 'function') {
+            UI.closeModal(topModal.id);
+          } else {
+            topModal.classList.remove('flex');
+            topModal.classList.add('hidden');
+          }
+          return;
+        }
         if (this.currentView === 'manual') {
           e.preventDefault();
           this.goBack();

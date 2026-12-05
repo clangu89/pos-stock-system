@@ -51,6 +51,19 @@ function saveProduct(productData, sessionUser) {
     }
   }
 
+  const costPrice = productData.costPrice !== undefined && productData.costPrice !== '' ? parseFloat(productData.costPrice) : 0;
+  const salePrice = productData.salePrice !== undefined && productData.salePrice !== '' ? parseFloat(productData.salePrice) : 0;
+  const minStock = productData.minStock !== undefined && productData.minStock !== '' ? parseFloat(productData.minStock) : 0;
+  if (isNaN(costPrice) || costPrice < 0) {
+    throw new Error('ราคาทุนต้องไม่ติดลบ');
+  }
+  if (isNaN(salePrice) || salePrice < 0) {
+    throw new Error('ราคาขายต้องไม่ติดลบ');
+  }
+  if (isNaN(minStock) || minStock < 0) {
+    throw new Error('สต๊อกขั้นต่ำต้องไม่ติดลบ');
+  }
+
   const now = new Date().toISOString();
   const record = {
     sku: sku,
@@ -58,9 +71,9 @@ function saveProduct(productData, sessionUser) {
     name: name,
     categoryId: productData.categoryId || '',
     unit: productData.unit || 'ชิ้น',
-    costPrice: parseFloat(productData.costPrice) || 0,
-    salePrice: parseFloat(productData.salePrice) || 0,
-    minStock: parseFloat(productData.minStock) || 0,
+    costPrice: costPrice,
+    salePrice: salePrice,
+    minStock: minStock,
     active: productData.active !== false && String(productData.active) !== 'false' ? 'true' : 'false',
     imageUrl: productData.imageUrl || '',
     updatedAt: now

@@ -2,14 +2,6 @@
  * Sales.gs - Sales Checkout (Atomic with LockService), Voiding, and Receipts
  */
 
-function acquireScriptLock_(timeoutMs) {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(timeoutMs || 15000)) {
-    throw new Error('ระบบกำลังประมวลผลรายการอื่น กรุณาลองใหม่อีกครั้ง');
-  }
-  return lock;
-}
-
 /**
  * สร้างลายนิ้วมือรายการสินค้า (sku:qty:unitPrice:discount) เพื่อแยกแยะ
  * "การส่งซ้ำเพราะเน็ตสะดุด" ออกจาก "บิลใหม่ที่บังเอิญติด clientTxnId ค้างมาจาก localStorage"
@@ -37,7 +29,13 @@ function checkoutSale(payload, sessionUser) {
       throw new Error('ไม่พบรายการสินค้าในบิล');
     }
 
-    const now = payload.ts || new Date().toISOString();
+    let now = new Date().toISOString();
+    if (payload.ts) {
+      const parsedTs = new Date(payload.ts);
+      if (!isNaN(parsedTs.getTime())) {
+        now = parsedTs.toISOString();
+      }
+    }
     const targetDate = Utilities.formatDate(new Date(now), 'Asia/Bangkok', 'yyyy-MM-dd');
 
     // Day & Drawer policy resolution
@@ -103,13 +101,30 @@ function checkoutSale(payload, sessionUser) {
 
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      const qty = parseFloat(it.qty) || 0;
-      const unitPrice = parseFloat(it.unitPrice) || 0;
+      const qty = parseFloat(it.qty);
+      if (!it.sku || isNaN(qty) || qty <= 0) {
+        throw new Error(`จำนวนสินค้าต้องมากกว่า 0 (SKU: ${it.sku || '-'})`);
+      }
+
+      const pInfo = productMap[it.sku] || {};
+      const rawUnitPrice = (it.unitPrice !== undefined && it.unitPrice !== null && it.unitPrice !== '')
+        ? parseFloat(it.unitPrice)
+        : (pInfo.salePrice !== undefined ? parseFloat(pInfo.salePrice) : 0);
+      if (isNaN(rawUnitPrice) || rawUnitPrice < 0) {
+        throw new Error(`ราคาสินค้าต้องไม่ติดลบ (SKU: ${it.sku})`);
+      }
+      const unitPrice = round2_(rawUnitPrice);
       const discount = round2_(Math.max(0, parseFloat(it.discount) || 0));
+
+      const hasPriceOverride = pInfo.salePrice !== undefined && pInfo.salePrice !== '' &&
+        round2_(unitPrice) !== round2_(parseFloat(pInfo.salePrice));
+      if ((discount > 0 || hasPriceOverride) && !hasPermission(sessionUser, 'sales', 'discount')) {
+        throw new Error('FORBIDDEN: คุณไม่มีสิทธิ์ให้ส่วนลดหรือแก้ไขราคาสินค้า');
+      }
+
       const amount = round2_(Math.max(0, (qty * unitPrice) - discount));
       subtotal = round2_(subtotal + amount);
 
-      const pInfo = productMap[it.sku] || {};
       const unitCost = parseFloat(pInfo.costPrice) || 0;
 
       preparedItems.push({
@@ -127,6 +142,9 @@ function checkoutSale(payload, sessionUser) {
 
     // ส่วนลดท้ายบิลต้องไม่ติดลบ และไม่เกินยอดรวมรายการ
     const billDiscount = round2_(Math.min(Math.max(0, parseFloat(payload.discount) || 0), subtotal));
+    if (billDiscount > 0 && !hasPermission(sessionUser, 'sales', 'discount')) {
+      throw new Error('FORBIDDEN: คุณไม่มีสิทธิ์ให้ส่วนลดท้ายบิล');
+    }
     const totalAfterDiscount = round2_(Math.max(0, subtotal - billDiscount));
 
     // VAT
@@ -138,7 +156,11 @@ function checkoutSale(payload, sessionUser) {
     }
 
     const payMethod = payload.payMethod || 'CASH'; // CASH, TRANSFER, QR, CARD
-    let received = round2_(parseFloat(payload.received) || grandTotal);
+    const hasExplicitReceived = payload.received !== undefined && payload.received !== null && payload.received !== '';
+    let received = hasExplicitReceived ? round2_(parseFloat(payload.received)) : grandTotal;
+    if (isNaN(received) || received < 0) {
+      throw new Error('ยอดเงินที่รับมาไม่ถูกต้อง');
+    }
     if (payMethod === 'CASH') {
       if (received < grandTotal) {
         throw new Error('ยอดเงินที่รับมาน้อยกว่ายอดที่ต้องชำระ');
@@ -207,11 +229,33 @@ function checkoutSale(payload, sessionUser) {
       name: 'สำนักงานใหญ่'
     };
 
-    // 4. Stock Availability Configuration
+    // 4. Stock Availability Pre-Check BEFORE incrementing receipt counter or writing sheets
     const allowNegative = getConfig('ALLOW_NEGATIVE_STOCK', 'false') === 'true';
     const nameMap = {};
-    for (let i = 0; i < items.length; i++) {
-      nameMap[items[i].sku] = items[i].name || items[i].sku;
+    for (let i = 0; i < preparedItems.length; i++) {
+      nameMap[preparedItems[i].sku] = preparedItems[i].name || preparedItems[i].sku;
+    }
+    const stockTable = getTable(SHEETS.STOCK_BALANCE);
+    if (!allowNegative) {
+      const balanceBySku = {};
+      for (let i = 0; i < stockTable.rows.length; i++) {
+        const r = stockTable.rows[i];
+        if (r.branchId === branchId) {
+          balanceBySku[r.sku] = (balanceBySku[r.sku] || 0) + (parseFloat(r.qty) || 0);
+        }
+      }
+      const reqBySku = {};
+      for (let i = 0; i < preparedItems.length; i++) {
+        const it = preparedItems[i];
+        reqBySku[it.sku] = (reqBySku[it.sku] || 0) + it.qty;
+      }
+      Object.keys(reqBySku).forEach(sku => {
+        const curr = balanceBySku[sku] || 0;
+        const reqQty = reqBySku[sku];
+        if (reqQty > curr) {
+          throw new Error(`สินค้า "${nameMap[sku] || sku}" มีสต๊อกคงเหลือไม่พอ (คงเหลือ ${curr}, ขอซื้อ ${reqQty})`);
+        }
+      });
     }
 
     // 5. Generate Receipt Number
@@ -313,7 +357,12 @@ function checkoutSale(payload, sessionUser) {
       refDoc: receiptNo,
       note: `ขายสินค้า บิลเลขที่ ${receiptNo}`
     }));
-    applyStockMovements(stockMovements, sessionUser.userId, { checkAvailability: !allowNegative, nameMap: nameMap, skipLock: true });
+    applyStockMovements(stockMovements, sessionUser.userId, {
+      checkAvailability: !allowNegative,
+      nameMap: nameMap,
+      skipLock: true,
+      preloadedStockTable: stockTable
+    });
 
     logAudit(sessionUser.userId, 'CHECKOUT_SALE', 'Sales', { receiptNo, total: grandTotal, items: preparedItems.length });
 
@@ -351,6 +400,7 @@ function voidReceipt(receiptNo, reason, sessionUser) {
     if (!sale) {
       throw new Error(`ไม่พบใบเสร็จเลขที่ ${receiptNo}`);
     }
+    requireBranchAccess_(sessionUser, sale.branchId);
 
     if (sale.status === 'VOID') {
       throw new Error(`ใบเสร็จเลขที่ ${receiptNo} ได้ถูกยกเลิกไปแล้วก่อนหน้านี้`);
@@ -400,7 +450,7 @@ function voidReceipt(receiptNo, reason, sessionUser) {
 
     if (sale.drawerId) {
       const drw = findRow(SHEETS.CASH_DRAWERS, r => r.drawerId === sale.drawerId);
-      if (drw && drw.status === 'OPEN') {
+      if (drw) {
         const revertDrawerSale = r => {
           if (pm === 'CASH') {
             r.cashSales = round2_(Math.max(0, (parseFloat(r.cashSales) || 0) - saleTotal));
@@ -413,6 +463,9 @@ function voidReceipt(receiptNo, reason, sessionUser) {
             r.otherSales = round2_(Math.max(0, (parseFloat(r.otherSales) || 0) - saleTotal));
           }
           r.saleCount = Math.max(0, (parseInt(r.saleCount) || 0) - 1);
+          if (r.status === 'CLOSED') {
+            r.variance = round2_((parseFloat(r.actualCash) || 0) - (parseFloat(r.expectedCash) || 0));
+          }
           return r;
         };
         if (drw._rowIndex) updateRowByIndex(SHEETS.CASH_DRAWERS, drw._rowIndex, revertDrawerSale);

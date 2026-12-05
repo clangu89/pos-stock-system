@@ -28,10 +28,14 @@ function doPost(e) {
 
     output = routeAction(action, token, data, e);
   } catch (err) {
-    output = {
-      ok: false,
-      error: err.message || String(err)
-    };
+    const msg = err && err.message ? err.message : String(err);
+    if (msg.indexOf('UNAUTHORIZED:') === 0) {
+      output = { ok: false, error: 'UNAUTHORIZED', message: msg.replace(/^UNAUTHORIZED:\s*/, '') };
+    } else if (msg.indexOf('FORBIDDEN:') === 0) {
+      output = { ok: false, error: 'FORBIDDEN', message: msg.replace(/^FORBIDDEN:\s*/, '') };
+    } else {
+      output = { ok: false, error: msg, message: msg };
+    }
   }
 
   return ContentService.createTextOutput(JSON.stringify(output))
@@ -104,7 +108,8 @@ function routeAction(action, token, data, reqContext) {
 
   // --- High-Speed Initial POS Load (Products + Branches + Config + Profiles in 1 Call) ---
   if (action === 'pos:init') {
-    const branchId = data.branchId || (session.branchIds && session.branchIds[0]) || 'B01';
+    const branchId = data.branchId || session.activeBranchId || (session.branchIds && session.branchIds.find(b => b && b !== '*')) || 'B01';
+    requireBranchAccess_(session, branchId);
     const stationId = data.stationId || 'POS-01';
     return {
       ok: true,
@@ -121,7 +126,11 @@ function routeAction(action, token, data, reqContext) {
 
   // --- Products Catalog ---
   if (action === 'products:list') {
-    return { ok: true, products: getProductsWithStock(data.branchId) };
+    if (!hasPermission(session, 'sales', 'view') && !hasPermission(session, 'stock', 'view')) {
+      requireAuth(token, 'sales', 'view');
+    }
+    const branchId = data.branchId ? (requireBranchAccess_(session, data.branchId), data.branchId) : (session.activeBranchId || 'B01');
+    return { ok: true, products: getProductsWithStock(branchId) };
   }
 
   if (action === 'products:save') {
@@ -137,25 +146,33 @@ function routeAction(action, token, data, reqContext) {
   // --- Stock Operations ---
   if (action === 'stock:receive') {
     requireAuth(token, 'stock', 'receive');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return receiveStock(data, session);
   }
 
   if (action === 'stock:adjust') {
     requireAuth(token, 'stock', 'adjust');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return adjustStock(data, session);
   }
 
   if (action === 'stock:transfer') {
     requireAuth(token, 'stock', 'transfer');
+    requireBranchAccess_(session, data.fromBranchId);
+    if (data.toBranchId) requireBranchAccess_(session, data.toBranchId);
     return transferStock(data, session);
   }
 
   if (action === 'stock:card') {
-    return { ok: true, movements: getStockCard(data.sku, data.branchId, data.limit) };
+    requireAuth(token, 'stock', 'view');
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, movements: getStockCard(data.sku, branchId, data.limit) };
   }
 
   if (action === 'stock:init') {
-    const branchId = data.branchId || session.activeBranchId || (session.branchIds && session.branchIds[0]) || 'B01';
+    requireAuth(token, 'stock', 'view');
+    const branchId = data.branchId || session.activeBranchId || (session.branchIds && session.branchIds.find(b => b && b !== '*')) || 'B01';
+    requireBranchAccess_(session, branchId);
     return {
       ok: true,
       products: getProductsWithStock(branchId),
@@ -168,6 +185,7 @@ function routeAction(action, token, data, reqContext) {
   // --- Sales Operations ---
   if (action === 'sales:checkout') {
     requireAuth(token, 'sales', 'create');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return checkoutSale(data, session);
   }
 
@@ -177,22 +195,32 @@ function routeAction(action, token, data, reqContext) {
   }
 
   if (action === 'sales:recent') {
-    return { ok: true, sales: getRecentSales(data.branchId, data.limit) };
+    requireAuth(token, 'sales', 'view');
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, sales: getRecentSales(branchId, data.limit) };
   }
 
   if (action === 'sales:receipt') {
-    return { ok: true, receipt: getReceiptDetails(data.receiptNo) };
+    if (!hasPermission(session, 'sales', 'view') && !hasPermission(session, 'reports', 'view')) {
+      requireAuth(token, 'sales', 'view');
+    }
+    const receipt = getReceiptDetails(data.receiptNo);
+    if (receipt && receipt.branchId) {
+      requireBranchAccess_(session, receipt.branchId);
+    }
+    return { ok: true, receipt: receipt };
   }
 
   if (action === 'sales:todayReceipts') {
     requireAuth(token, 'sales', 'view');
-    return { ok: true, receipts: getTodaySalesForVoid(data.branchId, data.date) };
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, receipts: getTodaySalesForVoid(branchId, data.date) };
   }
 
   // --- Reports ---
   if (action === 'reports:init') {
     requireAuth(token, 'reports', 'view');
-    const branchId = data.branchId || '';
+    const branchId = resolveScopedBranchId_(session, data.branchId);
     return {
       ok: true,
       branches: getBranchesList(),
@@ -203,27 +231,31 @@ function routeAction(action, token, data, reqContext) {
 
   if (action === 'reports:daily') {
     requireAuth(token, 'reports', 'view');
-    return { ok: true, data: getDailySalesReport(data.startDate, data.endDate, data.branchId) };
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, data: getDailySalesReport(data.startDate, data.endDate, branchId) };
   }
 
   if (action === 'reports:topSelling') {
     requireAuth(token, 'reports', 'view');
-    return { ok: true, data: getTopSellingReport(data.startDate, data.endDate, data.branchId, data.limit) };
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, data: getTopSellingReport(data.startDate, data.endDate, branchId, data.limit) };
   }
 
   if (action === 'reports:stockValuation') {
     requireAuth(token, 'reports', 'view');
-    return { ok: true, data: getStockValuationReport(data.branchId) };
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, data: getStockValuationReport(branchId) };
   }
 
   if (action === 'reports:receipts') {
     requireAuth(token, 'reports', 'view');
+    const branchId = resolveScopedBranchId_(session, data.branchId);
     return {
       ok: true,
       data: getReceiptsList(
         data.startDate,
         data.endDate,
-        data.branchId,
+        branchId,
         data.status,
         data.payMethod,
         data.search,
@@ -235,16 +267,19 @@ function routeAction(action, token, data, reqContext) {
   // --- Finance Operations ---
   if (action === 'finance:overview') {
     requireAuth(token, 'finance', 'view');
-    return { ok: true, data: getFinanceOverview(data.startDate, data.endDate, data.branchId) };
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, data: getFinanceOverview(data.startDate, data.endDate, branchId) };
   }
 
   if (action === 'finance:txns') {
     requireAuth(token, 'finance', 'view');
-    return { ok: true, data: getFinanceTxns(data) };
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return { ok: true, data: getFinanceTxns(Object.assign({}, data, { branchId: branchId })) };
   }
 
   if (action === 'finance:createTxn') {
     requireAuth(token, 'finance', 'create');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return createFinanceTxn(data, session);
   }
 
@@ -255,12 +290,14 @@ function routeAction(action, token, data, reqContext) {
 
   if (action === 'finance:closingPreview') {
     requireAuth(token, 'finance', 'view');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     const preview = getCashClosingPreview(data.closeDate, data.branchId);
     return { ok: true, data: preview, ...preview };
   }
 
   if (action === 'finance:saveClosing') {
     requireAuth(token, 'finance', 'close');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     const result = saveCashClosing(data, session);
     const closingId = (result.closing && result.closing.closingId) || result.closingId || '';
     return { ok: true, data: result, closingId: closingId, ...result };
@@ -268,22 +305,26 @@ function routeAction(action, token, data, reqContext) {
 
   if (action === 'finance:closings') {
     requireAuth(token, 'finance', 'view');
-    const result = getCashClosingsList(data);
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    const result = getCashClosingsList(Object.assign({}, data, { branchId: branchId }));
     return { ok: true, data: result, ...result };
   }
 
   if (action === 'finance:getSettings') {
     requireAuth(token, 'finance', 'view');
+    if (data.branchId) requireBranchAccess_(session, data.branchId);
     return getFinanceSettings(data.branchId);
   }
 
   if (action === 'finance:saveSettings') {
     requireAuth(token, 'finance', 'settings');
+    if (data.branchId) requireBranchAccess_(session, data.branchId);
     return saveFinanceSettings(data, session);
   }
 
   if (action === 'finance:resetBranchSettings') {
     requireAuth(token, 'finance', 'settings');
+    requireBranchAccess_(session, data.branchId);
     return resetBranchFinanceSettings(data.branchId, session);
   }
 
@@ -292,6 +333,7 @@ function routeAction(action, token, data, reqContext) {
     if (!hasPermission(session, 'finance', 'view') && !hasPermission(session, 'sales', 'view')) {
       requireAuth(token, 'finance', 'view');
     }
+    if (data.branchId) requireBranchAccess_(session, data.branchId);
     return getFinanceInitBundle(data, session);
   }
 
@@ -299,35 +341,41 @@ function routeAction(action, token, data, reqContext) {
     if (!hasPermission(session, 'sales', 'view') && !hasPermission(session, 'finance', 'view')) {
       requireAuth(token, 'sales', 'view');
     }
-    const branchId = data.branchId || (session.branchIds && session.branchIds[0]) || 'B01';
+    const branchId = data.branchId || session.activeBranchId || (session.branchIds && session.branchIds.find(b => b && b !== '*')) || 'B01';
+    requireBranchAccess_(session, branchId);
     const stationId = data.stationId || 'POS-01';
     return getDayAndDrawerStatus(branchId, stationId, data.businessDate);
   }
 
   if (action === 'finance:openDay') {
     requireAuth(token, 'finance', 'dayControl');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return openBusinessDay(data, session);
   }
 
   if (action === 'finance:dayClosePreview') {
     requireAuth(token, 'finance', 'dayControl');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return getBusinessDayClosePreview(data);
   }
 
   if (action === 'finance:closeDay') {
     requireAuth(token, 'finance', 'dayControl');
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return closeBusinessDay(data, session);
   }
 
   if (action === 'finance:daysHistory') {
     requireAuth(token, 'finance', 'view');
-    return getBusinessDaysHistory(data);
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return getBusinessDaysHistory(Object.assign({}, data, { branchId: branchId }));
   }
 
   if (action === 'finance:openDrawer') {
     if (!hasPermission(session, 'sales', 'drawer') && !hasPermission(session, 'finance', 'close')) {
       requireAuth(token, 'sales', 'drawer');
     }
+    requireBranchAccess_(session, data.branchId || session.activeBranchId || 'B01');
     return openCashDrawer(data, session);
   }
 
@@ -342,7 +390,7 @@ function routeAction(action, token, data, reqContext) {
     if (!hasPermission(session, 'sales', 'drawer') && !hasPermission(session, 'finance', 'view')) {
       requireAuth(token, 'sales', 'drawer');
     }
-    return getCashDrawerClosePreview(data.drawerId);
+    return getCashDrawerClosePreview(data.drawerId, session);
   }
 
   if (action === 'finance:closeDrawer') {
@@ -356,7 +404,8 @@ function routeAction(action, token, data, reqContext) {
     if (!hasPermission(session, 'sales', 'view') && !hasPermission(session, 'finance', 'view')) {
       requireAuth(token, 'finance', 'view');
     }
-    return getCashDrawersList(data);
+    const branchId = resolveScopedBranchId_(session, data.branchId);
+    return getCashDrawersList(Object.assign({}, data, { branchId: branchId }));
   }
 
   // --- Admin Operations ---
@@ -394,6 +443,7 @@ function routeAction(action, token, data, reqContext) {
   }
 
   if (action === 'admin:branches') {
+    requireAuth(token, 'admin', 'config');
     return { ok: true, branches: getBranchesList() };
   }
 
@@ -408,6 +458,7 @@ function routeAction(action, token, data, reqContext) {
   }
 
   if (action === 'admin:configs') {
+    requireAuth(token, 'admin', 'config');
     return { ok: true, configs: getAllConfigs() };
   }
 
@@ -433,6 +484,9 @@ function routeAction(action, token, data, reqContext) {
 
   // --- Admin: Categories CRUD ---
   if (action === 'admin:categories') {
+    if (!hasPermission(session, 'stock', 'view') && !hasPermission(session, 'admin', 'config')) {
+      requireAuth(token, 'stock', 'view');
+    }
     return { ok: true, categories: getCategories() };
   }
 
@@ -448,6 +502,9 @@ function routeAction(action, token, data, reqContext) {
 
   // --- Admin: Units CRUD ---
   if (action === 'admin:units') {
+    if (!hasPermission(session, 'stock', 'view') && !hasPermission(session, 'admin', 'config')) {
+      requireAuth(token, 'stock', 'view');
+    }
     return { ok: true, units: getUnits() };
   }
 
@@ -478,6 +535,7 @@ function routeAction(action, token, data, reqContext) {
   }
 
   if (action === 'admin:printProfiles') {
+    requireAuth(token, 'admin', 'printer');
     return { ok: true, profiles: getPrintProfilesList() };
   }
 
@@ -508,6 +566,7 @@ function routeAction(action, token, data, reqContext) {
     return restoreDatabaseBackup(data, session, token);
   }
   if (action === 'admin:previewReceipt') {
+    requireAuth(token, 'admin', 'config');
     return {
       ok: true,
       preview: previewReceiptFormat(data.format, data.prefix, data.branch, data.runVal)
@@ -515,4 +574,19 @@ function routeAction(action, token, data, reqContext) {
   }
 
   throw new Error(`ไม่พบคำสั่ง (Action) [${action}] ในระบบ`);
+}
+
+function resolveScopedBranchId_(session, requestedBranchId) {
+  const req = String(requestedBranchId || '').trim();
+  if (req) {
+    requireBranchAccess_(session, req);
+    return req;
+  }
+  const userBranchIds = Array.isArray(session.branchIds)
+    ? session.branchIds
+    : String(session.branchIds || '').split(',').map(b => b.trim()).filter(Boolean);
+  if (userBranchIds.includes('*') || session.roleId === 'admin' || session.roleName === 'Admin') {
+    return '';
+  }
+  return session.activeBranchId || userBranchIds.find(b => b && b !== '*') || 'B01';
 }

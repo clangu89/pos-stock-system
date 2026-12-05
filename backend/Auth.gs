@@ -73,21 +73,28 @@ function loginUser(username, password, clientInfo = {}) {
 
   const testHash = hashPassword(password, user.salt);
   if (testHash !== user.passHash) {
-    const failCount = (parseInt(user.failCount, 10) || 0) + 1;
-    let lockedUntilStr = '';
-    if (failCount >= 5) {
-      const lockDate = new Date(now.getTime() + 15 * 60000); // Lock for 15 mins
-      lockedUntilStr = lockDate.toISOString();
-    }
-    const failPatch = { failCount: failCount };
-    if (lockedUntilStr) failPatch.lockedUntil = lockedUntilStr;
-    if (user._rowIndex) {
-      updateRowByIndex(SHEETS.USERS, user._rowIndex, failPatch);
-    } else {
-      updateRows(SHEETS.USERS, r => r.userId === user.userId, r => {
-        Object.assign(r, failPatch);
-        return r;
-      });
+    const failLock = acquireScriptLock_(10000);
+    let failCount = 1;
+    try {
+      const freshUser = findRow(SHEETS.USERS, r => r.userId === user.userId) || user;
+      failCount = (parseInt(freshUser.failCount, 10) || 0) + 1;
+      let lockedUntilStr = '';
+      if (failCount >= 5) {
+        const lockDate = new Date(now.getTime() + 15 * 60000); // Lock for 15 mins
+        lockedUntilStr = lockDate.toISOString();
+      }
+      const failPatch = { failCount: failCount };
+      if (lockedUntilStr) failPatch.lockedUntil = lockedUntilStr;
+      if (freshUser._rowIndex) {
+        updateRowByIndex(SHEETS.USERS, freshUser._rowIndex, failPatch);
+      } else {
+        updateRows(SHEETS.USERS, r => r.userId === user.userId, r => {
+          Object.assign(r, failPatch);
+          return r;
+        });
+      }
+    } finally {
+      failLock.releaseLock();
     }
     logAudit(user.userId, 'LOGIN_FAILED', 'Users', { username: cleanUsername, failCount });
     throw new Error('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
@@ -137,6 +144,11 @@ function loginUser(username, password, clientInfo = {}) {
   if (branchRecord.active === false || String(branchRecord.active) === 'false') {
     throw new Error(`สาขา "${branchRecord.name}" ถูกปิดใช้งานชั่วคราว ไม่สามารถเข้าสู่ระบบได้`);
   }
+
+  // Clean up expired sessions periodically on login
+  try {
+    deleteRows(SHEETS.SESSIONS, r => r.expiresAt && new Date(r.expiresAt) <= now);
+  } catch (e) {}
 
   // Save session to sheet (with activeBranchId)
   ensureSheetColumns_(SHEETS.SESSIONS, ['activeBranchId']);
@@ -316,7 +328,16 @@ function verifySession(token) {
   permissions = normalizeRolePermissions_(user.roleId, permissions);
 
   const userBranchIds = String(user.branchIds || '').split(',').map(b => b.trim()).filter(Boolean);
-  const restoredBranchId = String(sessionRow.activeBranchId || '').trim() || (userBranchIds[0] || 'B01');
+  let restoredBranchId = String(sessionRow.activeBranchId || '').trim();
+  if (!restoredBranchId || restoredBranchId === '*') {
+    const firstConcrete = userBranchIds.find(b => b && b !== '*');
+    if (firstConcrete) {
+      restoredBranchId = firstConcrete;
+    } else {
+      const allBranches = getTable(SHEETS.BRANCHES).rows;
+      restoredBranchId = (allBranches[0] && allBranches[0].branchId) || 'B01';
+    }
+  }
 
   const sessionPayload = {
     userId: user.userId,
@@ -367,6 +388,49 @@ function hasPermission(sessionUser, moduleName, actionName) {
   }
 
   return false;
+}
+
+function hasBranchAccess_(sessionUser, branchId) {
+  if (!sessionUser) return false;
+  const target = String(branchId || '').trim();
+  if (!target) return true;
+  const userBranchIds = Array.isArray(sessionUser.branchIds)
+    ? sessionUser.branchIds
+    : String(sessionUser.branchIds || '').split(',').map(b => b.trim()).filter(Boolean);
+  if (userBranchIds.includes('*') || sessionUser.roleId === 'admin' || sessionUser.roleName === 'Admin') {
+    return true;
+  }
+  return userBranchIds.includes(target);
+}
+
+function requireBranchAccess_(sessionUser, branchId) {
+  if (!sessionUser) {
+    throw new Error('UNAUTHORIZED: เข้าสู่ระบบหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+  }
+  const target = String(branchId || '').trim();
+  if (!target) return true;
+  if (!hasBranchAccess_(sessionUser, target)) {
+    throw new Error(`FORBIDDEN: คุณไม่มีสิทธิ์เข้าถึงข้อมูลสาขา [${target}]`);
+  }
+  return true;
+}
+
+function invalidateUserSessionsCache_(userId) {
+  try {
+    if (typeof CacheService === 'undefined' || !CacheService.getScriptCache) return;
+    const cache = CacheService.getScriptCache();
+    const sessions = getTable(SHEETS.SESSIONS).rows;
+    const tokens = sessions
+      .filter(s => !userId || s.userId === userId)
+      .map(s => 'sess_' + s.token);
+    if (tokens.length > 0) {
+      if (typeof cache.removeAll === 'function') {
+        cache.removeAll(tokens);
+      } else {
+        tokens.forEach(k => cache.remove(k));
+      }
+    }
+  } catch (e) {}
 }
 
 function requireAuth(token, moduleName = '', actionName = '') {

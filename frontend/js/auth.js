@@ -107,10 +107,11 @@ const Auth = {
     const select = document.getElementById('loginBranchSelect');
     if (!select || !Array.isArray(branches) || branches.length === 0) return;
 
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
     const savedBranchId = localStorage.getItem(CONFIG.STORAGE_KEYS.BRANCH_ID) || CONFIG.DEFAULT_BRANCH_ID;
     select.innerHTML = branches.map(b => `
-      <option value="${b.branchId}" ${b.branchId === savedBranchId ? 'selected' : ''}>
-        🏢 ${b.name} (${b.code || b.branchId})
+      <option value="${esc(b.branchId)}" ${b.branchId === savedBranchId ? 'selected' : ''}>
+        🏢 ${esc(b.name)} (${esc(b.code || b.branchId)})
       </option>
     `).join('');
   },
@@ -135,6 +136,39 @@ const Auth = {
     }
   },
 
+  renderBranchSwitcherList(fallbackBranches = null) {
+    const listEl = document.getElementById('branchSwitcherList');
+    if (!listEl) return;
+
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
+    const currentBranchId = this.getActiveBranchId();
+    const branches = this.accessibleBranches.length > 0
+      ? this.accessibleBranches
+      : (Array.isArray(fallbackBranches) && fallbackBranches.length > 0
+        ? fallbackBranches
+        : [{ branchId: currentBranchId, name: this.activeBranch?.name || 'สาขาปัจจุบัน', code: this.activeBranch?.code || 'MAIN' }]);
+
+    listEl.innerHTML = branches.map(b => {
+      const isAct = b.branchId === currentBranchId;
+      const safeId = esc(b.branchId);
+      const safeName = esc(b.name);
+      const safeCode = esc(b.code || b.branchId);
+      return `
+        <div onclick="Auth.switchBranch('${safeId}')"
+             class="p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between select-none ${isAct ? 'bg-blue-50 border-blue-500 shadow-sm' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}">
+          <div class="flex items-center gap-2.5">
+            <span class="text-xl">🏢</span>
+            <div>
+              <div class="font-bold text-xs ${isAct ? 'text-blue-900' : 'text-slate-800'}">${safeName}</div>
+              <div class="text-[11px] font-mono text-slate-400">ID: ${safeId} | Code: ${safeCode}</div>
+            </div>
+          </div>
+          ${isAct ? '<span class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-black">กำลังใช้งาน</span>' : '<span class="text-xs text-slate-400">เลือก →</span>'}
+        </div>
+      `;
+    }).join('');
+  },
+
   openBranchSwitcherModal() {
     if (!this.isLoggedIn()) return;
 
@@ -144,35 +178,14 @@ const Auth = {
         if (res && res.ok && Array.isArray(res.branches) && res.branches.length > 0) {
           localStorage.setItem('pos_cached_branches', JSON.stringify(res.branches));
           this.renderLoginBranchSelect(res.branches);
+          if (this.accessibleBranches.length === 0) {
+            this.renderBranchSwitcherList(res.branches);
+          }
         }
       }).catch(() => {});
     }
 
-    const listEl = document.getElementById('branchSwitcherList');
-    if (!listEl) return;
-
-    const currentBranchId = this.getActiveBranchId();
-    const branches = this.accessibleBranches.length > 0 
-      ? this.accessibleBranches 
-      : [{ branchId: currentBranchId, name: this.activeBranch?.name || 'สาขาปัจจุบัน', code: this.activeBranch?.code || 'MAIN' }];
-
-    listEl.innerHTML = branches.map(b => {
-      const isAct = b.branchId === currentBranchId;
-      return `
-        <div onclick="Auth.switchBranch('${b.branchId}')"
-             class="p-3 rounded-2xl border transition cursor-pointer flex items-center justify-between select-none ${isAct ? 'bg-blue-50 border-blue-500 shadow-sm' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}">
-          <div class="flex items-center gap-2.5">
-            <span class="text-xl">🏢</span>
-            <div>
-              <div class="font-bold text-xs ${isAct ? 'text-blue-900' : 'text-slate-800'}">${b.name}</div>
-              <div class="text-[11px] font-mono text-slate-400">ID: ${b.branchId} | Code: ${b.code || b.branchId}</div>
-            </div>
-          </div>
-          ${isAct ? '<span class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-black">กำลังใช้งาน</span>' : '<span class="text-xs text-slate-400">เลือก →</span>'}
-        </div>
-      `;
-    }).join('');
-
+    this.renderBranchSwitcherList();
     UI.openModal('branchSwitcherModal');
   },
 
@@ -186,7 +199,6 @@ const Auth = {
     UI.showLoading('กำลังสลับสาขา...');
     try {
       const res = await Api.call('auth:switchBranch', { branchId: newBranchId });
-      UI.hideLoading();
 
       if (res && res.ok && res.activeBranch) {
         if (typeof Api !== 'undefined' && typeof Api.invalidateCache === 'function') {
@@ -199,13 +211,40 @@ const Auth = {
         UI.closeModal('branchSwitcherModal');
         UI.showToast(`สลับไปยัง ${res.activeBranch.name} เรียบร้อยแล้ว`, 'success');
 
+        // Clear stale cross-branch caches & draft bills
+        if (typeof ReportsModule !== 'undefined') {
+          ReportsModule.receiptCache = {};
+          ReportsModule.cachedReceipts = [];
+          ReportsModule.cachedValuation = null;
+          ReportsModule.cachedDailyList = [];
+          ReportsModule.cachedSummary = null;
+          ReportsModule.cachedTopProducts = [];
+        }
+        if (typeof AdminModule !== 'undefined') {
+          AdminModule._loadedAt = 0;
+        }
+        if (typeof SalesModule !== 'undefined') {
+          const hadDraftItems = Array.isArray(SalesModule.bills) && SalesModule.bills.some(b => b.items && b.items.length > 0);
+          SalesModule.activeBranchId = res.activeBranchId;
+          SalesModule._lastLoadedAt = 0;
+          SalesModule._lastLoadedBranchId = '';
+          if (hadDraftItems && typeof SalesModule.createNewBillObject === 'function') {
+            SalesModule.bills = [SalesModule.createNewBillObject(1)];
+            SalesModule.activeBillIndex = 0;
+            SalesModule.saveDraftBills();
+            UI.showToast('ล้างตะกร้าบิลค้างของสาขาเดิมแล้ว', 'info');
+          }
+        }
+        if (typeof LauncherModule !== 'undefined' && typeof LauncherModule.render === 'function') {
+          LauncherModule.render();
+        }
+
         // Refresh currently active screen
         if (Router.currentView === 'sales' && typeof SalesModule !== 'undefined') {
-          SalesModule.activeBranchId = res.activeBranchId;
           SalesModule.refreshData();
         } else if (Router.currentView === 'stock' && typeof StockModule !== 'undefined') {
           StockModule.activeBranchId = res.activeBranchId;
-          StockModule.refreshData();
+          StockModule.loadInitialData();
         } else if (Router.currentView === 'reports' && typeof ReportsModule !== 'undefined') {
           ReportsModule.activate();
         } else if (Router.currentView === 'finance' && typeof FinanceModule !== 'undefined') {
@@ -217,8 +256,9 @@ const Auth = {
         UI.showToast(res?.message || 'ไม่สามารถสลับสาขาได้', 'error');
       }
     } catch (err) {
-      UI.hideLoading();
       UI.showToast(`เกิดข้อผิดพลาด: ${err.message}`, 'error');
+    } finally {
+      UI.hideLoading();
     }
   },
 

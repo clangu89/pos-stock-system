@@ -19,6 +19,10 @@ const StockModule = {
     await this.loadInitialData();
   },
 
+  refreshData() {
+    return this.loadInitialData();
+  },
+
   setupTabNavigation() {
     const tabs = document.querySelectorAll('.stock-tab-btn');
     tabs.forEach(btn => {
@@ -295,8 +299,12 @@ const StockModule = {
     };
 
     UI.showLoading('กำลังบันทึกสินค้า...');
-    const res = await Api.call('products:save', payload);
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('products:save', payload);
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.closeModal('productEditModal');
@@ -310,7 +318,7 @@ const StockModule = {
       this.ensureProductDatalist();
       this.renderProductsTable(true);
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -319,8 +327,12 @@ const StockModule = {
     if (!ok) return;
 
     UI.showLoading('กำลังลบสินค้า...');
-    const res = await Api.call('products:delete', { sku });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('products:delete', { sku });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast('ลบสินค้าสำเร็จ', 'success');
@@ -328,7 +340,7 @@ const StockModule = {
       this.ensureProductDatalist();
       this._renderProductsTableNow();
     } else {
-      UI.showToast(`ลบไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`ลบไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -361,21 +373,22 @@ const StockModule = {
       return;
     }
 
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
     tbody.innerHTML = this.receiveItems.map((it, idx) => {
       const prod = this.products.find(p => p.sku === it.sku);
       return `
       <tr class="border-b border-slate-100">
         <td class="py-2 px-3">
-          <input type="text" list="stockProductDatalist" value="${it.sku}" onchange="StockModule.updateReceiveItem(${idx}, 'sku', this.value)" placeholder="พิมพ์/เลือก SKU..." class="w-full text-xs p-1.5 rounded-lg border border-slate-200 font-mono">
-          <div class="text-[10px] text-slate-400 truncate mt-0.5">${prod ? prod.name : 'ไม่พบ SKU ในระบบ'}</div>
+          <input type="text" list="stockProductDatalist" value="${esc(it.sku)}" oninput="StockModule.updateReceiveItem(${idx}, 'sku', this.value)" placeholder="พิมพ์/เลือก SKU..." class="w-full text-xs p-1.5 rounded-lg border border-slate-200 font-mono">
+          <div id="receive_name_${idx}" class="text-[10px] text-slate-400 truncate mt-0.5">${prod ? esc(prod.name) : 'ไม่พบ SKU ในระบบ'}</div>
         </td>
         <td class="py-2 px-3">
-          <input type="number" step="1" min="1" value="${it.qty}" onchange="StockModule.updateReceiveItem(${idx}, 'qty', this.value)" class="w-24 text-right text-xs p-1.5 rounded-lg border border-slate-200">
+          <input type="number" step="1" min="1" value="${it.qty}" oninput="StockModule.updateReceiveItem(${idx}, 'qty', this.value)" class="w-24 text-right text-xs p-1.5 rounded-lg border border-slate-200">
         </td>
         <td class="py-2 px-3">
-          <input type="number" step="0.5" min="0" value="${it.costPrice}" onchange="StockModule.updateReceiveItem(${idx}, 'costPrice', this.value)" class="w-24 text-right text-xs p-1.5 rounded-lg border border-slate-200">
+          <input type="number" id="receive_cost_${idx}" step="0.5" min="0" value="${it.costPrice}" oninput="StockModule.updateReceiveItem(${idx}, 'costPrice', this.value)" class="w-24 text-right text-xs p-1.5 rounded-lg border border-slate-200">
         </td>
-        <td class="py-2 px-3 text-right font-mono font-bold text-xs">
+        <td id="receive_total_${idx}" class="py-2 px-3 text-right font-mono font-bold text-xs">
           ฿${((it.qty || 0) * (it.costPrice || 0)).toFixed(2)}
         </td>
         <td class="py-2 px-3 text-center">
@@ -387,15 +400,27 @@ const StockModule = {
   },
 
   updateReceiveItem(idx, key, value) {
-    if (!this.receiveItems[idx]) return;
-    if (key === 'qty') this.receiveItems[idx].qty = parseFloat(value) || 0;
-    else if (key === 'costPrice') this.receiveItems[idx].costPrice = parseFloat(value) || 0;
-    else if (key === 'sku') {
-      this.receiveItems[idx].sku = value;
-      const p = this.products.find(x => x.sku === value);
-      if (p) this.receiveItems[idx].costPrice = p.costPrice || 0;
+    const it = this.receiveItems[idx];
+    if (!it) return;
+    if (key === 'qty') {
+      it.qty = parseFloat(value) || 0;
+    } else if (key === 'costPrice') {
+      it.costPrice = parseFloat(value) || 0;
+    } else if (key === 'sku') {
+      it.sku = String(value || '').trim();
+      const p = this.products.find(x => x.sku === it.sku);
+      const nameEl = document.getElementById(`receive_name_${idx}`);
+      if (nameEl) nameEl.textContent = p ? p.name : 'ไม่พบ SKU ในระบบ';
+      if (p) {
+        it.costPrice = p.costPrice || 0;
+        const costEl = document.getElementById(`receive_cost_${idx}`);
+        if (costEl) costEl.value = it.costPrice;
+      }
     }
-    this.renderReceiveItemsTable();
+    const totalEl = document.getElementById(`receive_total_${idx}`);
+    if (totalEl) {
+      totalEl.textContent = `฿${((it.qty || 0) * (it.costPrice || 0)).toFixed(2)}`;
+    }
   },
 
   removeReceiveItem(idx) {
@@ -409,16 +434,33 @@ const StockModule = {
       return;
     }
 
+    for (let i = 0; i < this.receiveItems.length; i++) {
+      const it = this.receiveItems[i];
+      if (!it.sku || !this.products.some(p => p.sku === it.sku)) {
+        UI.showToast(`รายการที่ ${i + 1}: ไม่พบ SKU "${it.sku || '-'}" ในระบบ`, 'warning');
+        return;
+      }
+      if (!(parseFloat(it.qty) > 0)) {
+        UI.showToast(`รายการที่ ${i + 1} (${it.sku}): จำนวนรับเข้าต้องมากกว่า 0`, 'warning');
+        return;
+      }
+    }
+
     const branchId = document.getElementById('receiveBranchSelect').value;
-    const note = document.getElementById('receiveNoteInput').value;
+    const noteEl = document.getElementById('receiveNoteInput');
+    const note = noteEl ? noteEl.value : '';
 
     UI.showLoading('กำลังบันทึกการรับสินค้าเข้าสต๊อก...');
-    const res = await Api.call('stock:receive', {
-      branchId,
-      items: this.receiveItems,
-      note
-    });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('stock:receive', {
+        branchId,
+        items: this.receiveItems,
+        note
+      });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast(`รับสินค้าเข้าสต๊อกสำเร็จ! เลขที่ใบรับ: ${res.docNo}`, 'success');
@@ -430,11 +472,12 @@ const StockModule = {
           }
         });
       }
+      if (noteEl) noteEl.value = '';
       this.initReceiveTab();
       this.ensureProductDatalist();
       this._renderProductsTableNow();
     } else {
-      UI.showToast(`บันทึกไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`บันทึกไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -443,29 +486,30 @@ const StockModule = {
     const tbody = document.getElementById('adjustItemsTableBody');
     if (!tbody) return;
 
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
     tbody.innerHTML = this.products.map((p, idx) => `
       <tr class="border-b border-slate-100 text-sm">
-        <td class="py-2.5 px-3 font-mono font-bold">${p.sku}</td>
-        <td class="py-2.5 px-3 font-bold">${p.name}</td>
+        <td class="py-2.5 px-3 font-mono font-bold">${esc(p.sku)}</td>
+        <td class="py-2.5 px-3 font-bold">${esc(p.name)}</td>
         <td class="py-2.5 px-3 text-center font-bold text-slate-700">${p.stockQty || 0}</td>
         <td class="py-2.5 px-3 text-center">
-          <input type="number" id="adj_actual_${p.sku}" data-sku="${p.sku}" data-curr="${p.stockQty || 0}"
-                 value="${p.stockQty || 0}" onchange="StockModule.calcAdjustDiff('${p.sku}')"
+          <input type="number" id="adj_actual_${idx}" data-sku="${esc(p.sku)}" data-curr="${p.stockQty || 0}"
+                 value="${p.stockQty || 0}" onchange="StockModule.calcAdjustDiff(${idx})"
                  class="w-24 text-center p-1.5 rounded-lg border border-slate-200 font-bold">
         </td>
-        <td class="py-2.5 px-3 text-center font-mono font-extrabold text-xs" id="adj_diff_${p.sku}">
+        <td class="py-2.5 px-3 text-center font-mono font-extrabold text-xs" id="adj_diff_${idx}">
           0
         </td>
         <td class="py-2.5 px-3">
-          <input type="text" id="adj_note_${p.sku}" placeholder="ระบุเหตุผล (ถ้ามี)" class="w-full text-xs p-1.5 rounded-lg border border-slate-200">
+          <input type="text" id="adj_note_${idx}" placeholder="ระบุเหตุผล (ถ้ามี)" class="w-full text-xs p-1.5 rounded-lg border border-slate-200">
         </td>
       </tr>
     `).join('');
   },
 
-  calcAdjustDiff(sku) {
-    const actualInput = document.getElementById(`adj_actual_${sku}`);
-    const diffEl = document.getElementById(`adj_diff_${sku}`);
+  calcAdjustDiff(idx) {
+    const actualInput = document.getElementById(`adj_actual_${idx}`);
+    const diffEl = document.getElementById(`adj_diff_${idx}`);
     if (!actualInput || !diffEl) return;
 
     const actual = parseFloat(actualInput.value) || 0;
@@ -486,12 +530,13 @@ const StockModule = {
 
   async submitAdjustStock() {
     const branchId = document.getElementById('adjustBranchSelect').value;
-    const note = document.getElementById('adjustGeneralNote').value;
+    const noteEl = document.getElementById('adjustGeneralNote');
+    const note = noteEl ? noteEl.value : '';
 
     const items = [];
-    this.products.forEach(p => {
-      const actualInput = document.getElementById(`adj_actual_${p.sku}`);
-      const noteInput = document.getElementById(`adj_note_${p.sku}`);
+    this.products.forEach((p, idx) => {
+      const actualInput = document.getElementById(`adj_actual_${idx}`);
+      const noteInput = document.getElementById(`adj_note_${idx}`);
       if (actualInput) {
         const actual = parseFloat(actualInput.value);
         const curr = parseFloat(actualInput.dataset.curr) || 0;
@@ -514,8 +559,12 @@ const StockModule = {
     if (!ok) return;
 
     UI.showLoading('กำลังบันทึกการปรับปรุงยอดสต๊อก...');
-    const res = await Api.call('stock:adjust', { branchId, items, note });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('stock:adjust', { branchId, items, note });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast(`ปรับปรุงยอดสำเร็จ ${res.adjustedCount} รายการ! เลขที่: ${res.docNo}`, 'success');
@@ -525,11 +574,12 @@ const StockModule = {
           if (p) p.stockQty = it.actualQty;
         });
       }
+      if (noteEl) noteEl.value = '';
       this.ensureProductDatalist();
       this._renderProductsTableNow();
       this.initAdjustTab();
     } else {
-      UI.showToast(`ปรับปรุงยอดไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`ปรับปรุงยอดไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -560,16 +610,17 @@ const StockModule = {
       return;
     }
 
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
     tbody.innerHTML = this.transferItems.map((it, idx) => {
       const prod = this.products.find(p => p.sku === it.sku);
       return `
       <tr class="border-b border-slate-100">
         <td class="py-2 px-3">
-          <input type="text" list="stockProductDatalist" value="${it.sku}" onchange="StockModule.transferItems[${idx}].sku = this.value; StockModule.renderTransferItemsTable();" placeholder="พิมพ์/เลือก SKU..." class="w-full text-xs p-1.5 rounded-lg border border-slate-200 font-mono">
-          <div class="text-[10px] text-slate-400 truncate mt-0.5">${prod ? `${prod.name} (คงเหลือ: ${prod.stockQty ?? 0})` : 'ไม่พบ SKU ในระบบ'}</div>
+          <input type="text" list="stockProductDatalist" value="${esc(it.sku)}" oninput="StockModule.updateTransferItem(${idx}, 'sku', this.value)" placeholder="พิมพ์/เลือก SKU..." class="w-full text-xs p-1.5 rounded-lg border border-slate-200 font-mono">
+          <div id="transfer_name_${idx}" class="text-[10px] text-slate-400 truncate mt-0.5">${prod ? `${esc(prod.name)} (คงเหลือ: ${prod.stockQty ?? 0})` : 'ไม่พบ SKU ในระบบ'}</div>
         </td>
         <td class="py-2 px-3">
-          <input type="number" min="1" value="${it.qty}" onchange="StockModule.transferItems[${idx}].qty = parseFloat(this.value)||0;" class="w-24 text-right text-xs p-1.5 rounded-lg border border-slate-200">
+          <input type="number" min="1" value="${it.qty}" oninput="StockModule.updateTransferItem(${idx}, 'qty', this.value)" class="w-24 text-right text-xs p-1.5 rounded-lg border border-slate-200">
         </td>
         <td class="py-2 px-3 text-center">
           <button onclick="StockModule.transferItems.splice(${idx}, 1); StockModule.renderTransferItemsTable();" class="text-rose-500 font-bold hover:bg-rose-50 px-2 py-1 rounded">✕</button>
@@ -579,10 +630,26 @@ const StockModule = {
     }).join('');
   },
 
+  updateTransferItem(idx, key, value) {
+    const it = this.transferItems[idx];
+    if (!it) return;
+    if (key === 'qty') {
+      it.qty = parseFloat(value) || 0;
+    } else if (key === 'sku') {
+      it.sku = String(value || '').trim();
+      const prod = this.products.find(p => p.sku === it.sku);
+      const nameEl = document.getElementById(`transfer_name_${idx}`);
+      if (nameEl) {
+        nameEl.textContent = prod ? `${prod.name} (คงเหลือ: ${prod.stockQty ?? 0})` : 'ไม่พบ SKU ในระบบ';
+      }
+    }
+  },
+
   async submitTransferStock() {
     const fromBranchId = document.getElementById('transferFromBranch').value;
     const toBranchId = document.getElementById('transferToBranch').value;
-    const note = document.getElementById('transferNoteInput').value;
+    const noteEl = document.getElementById('transferNoteInput');
+    const note = noteEl ? noteEl.value : '';
 
     if (fromBranchId === toBranchId) {
       UI.showToast('สาขาต้นทางและปลายทางต้องไม่เป็นสาขาเดียวกัน', 'warning');
@@ -594,14 +661,30 @@ const StockModule = {
       return;
     }
 
+    for (let i = 0; i < this.transferItems.length; i++) {
+      const it = this.transferItems[i];
+      if (!it.sku || !this.products.some(p => p.sku === it.sku)) {
+        UI.showToast(`รายการที่ ${i + 1}: ไม่พบ SKU "${it.sku || '-'}" ในระบบ`, 'warning');
+        return;
+      }
+      if (!(parseFloat(it.qty) > 0)) {
+        UI.showToast(`รายการที่ ${i + 1} (${it.sku}): จำนวนโอนย้ายต้องมากกว่า 0`, 'warning');
+        return;
+      }
+    }
+
     UI.showLoading('กำลังบันทึกการโอนย้ายสินค้าระหว่างสาขา...');
-    const res = await Api.call('stock:transfer', {
-      fromBranchId,
-      toBranchId,
-      items: this.transferItems,
-      note
-    });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('stock:transfer', {
+        fromBranchId,
+        toBranchId,
+        items: this.transferItems,
+        note
+      });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok) {
       UI.showToast(`โอนย้ายสินค้าสำเร็จ! เลขที่เอกสาร: ${res.docNo}`, 'success');
@@ -615,11 +698,12 @@ const StockModule = {
           p.stockQty = (parseFloat(p.stockQty) || 0) + qty;
         }
       });
+      if (noteEl) noteEl.value = '';
       this.initTransferTab();
       this.ensureProductDatalist();
       this._renderProductsTableNow();
     } else {
-      UI.showToast(`โอนย้ายไม่สำเร็จ: ${res.error || res.message}`, 'error');
+      UI.showToast(`โอนย้ายไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   },
 
@@ -627,8 +711,9 @@ const StockModule = {
   initStockCardTab() {
     const select = document.getElementById('cardProductSelect');
     if (select) {
+      const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
       select.innerHTML = '<option value="">-- เลือกสินค้า --</option>' + this.products.map(p => `
-        <option value="${p.sku}">${p.sku} - ${p.name}</option>
+        <option value="${esc(p.sku)}">${esc(p.sku)} - ${esc(p.name)}</option>
       `).join('');
     }
   },
@@ -645,8 +730,12 @@ const StockModule = {
     }
 
     UI.showLoading('กำลังโหลด Stock Card...');
-    const res = await Api.call('stock:card', { sku, branchId, limit: 100 });
-    UI.hideLoading();
+    let res;
+    try {
+      res = await Api.call('stock:card', { sku, branchId, limit: 100 });
+    } finally {
+      UI.hideLoading();
+    }
 
     if (res && res.ok && res.movements) {
       if (res.movements.length === 0) {
@@ -654,17 +743,20 @@ const StockModule = {
         return;
       }
 
+      const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v ?? ''));
       tbody.innerHTML = res.movements.map(m => `
         <tr class="border-b border-slate-100 text-xs">
           <td class="py-2 px-3 text-slate-500">${new Date(m.ts).toLocaleString('th-TH')}</td>
-          <td class="py-2 px-3 font-bold">${m.type}</td>
-          <td class="py-2 px-3 font-mono">${m.refDoc || '-'}</td>
+          <td class="py-2 px-3 font-bold">${esc(m.type)}</td>
+          <td class="py-2 px-3 font-mono">${esc(m.refDoc || '-')}</td>
           <td class="py-2 px-3 text-right font-bold text-emerald-600">${parseFloat(m.qtyIn) > 0 ? `+${m.qtyIn}` : '-'}</td>
           <td class="py-2 px-3 text-right font-bold text-rose-600">${parseFloat(m.qtyOut) > 0 ? `-${m.qtyOut}` : '-'}</td>
           <td class="py-2 px-3 text-right font-extrabold text-slate-900">${m.balanceAfter}</td>
-          <td class="py-2 px-3 text-slate-500">${m.note || '-'} (${m.userId})</td>
+          <td class="py-2 px-3 text-slate-500">${esc(m.note || '-')} (${esc(m.userId)})</td>
         </tr>
       `).join('');
+    } else {
+      UI.showToast(`โหลด Stock Card ไม่สำเร็จ: ${res?.error || res?.message || 'เกิดข้อผิดพลาด'}`, 'error');
     }
   }
 };

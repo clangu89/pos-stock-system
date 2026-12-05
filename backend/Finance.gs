@@ -437,6 +437,9 @@ function createFinanceTxn(data = {}, sessionUser = {}) {
   }
 
   const payMethod = String(data.payMethod || 'CASH').toUpperCase();
+  if (!['CASH', 'TRANSFER', 'QR', 'CARD'].includes(payMethod)) {
+    throw new Error('วิธีชำระเงินไม่ถูกต้อง (ต้องเป็น CASH, TRANSFER, QR หรือ CARD)');
+  }
   const branchId = String(data.branchId || sessionUser.branchIds?.[0] || 'B01').trim();
   const txDate = String(data.txDate || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd')).trim();
   const refDoc = String(data.refDoc || '').trim();
@@ -454,22 +457,31 @@ function createFinanceTxn(data = {}, sessionUser = {}) {
     throw new Error(`รายการจ่ายตั้งแต่ ฿${st.requireRefDocAboveAmount.toFixed(2)} ขึ้นไป ต้องระบุเลขที่เอกสาร/บิลอ้างอิง`);
   }
 
-  // Check if day is locked
-  if (st.lockLedgerAfterDayClose !== false) {
-    const closedDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.businessDate === txDate && r.status === 'CLOSED');
-    const openDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
-    if (closedDay && !openDay) {
-      throw new Error(`ไม่สามารถบันทึกรายการได้: วันทำการ [${txDate}] ของสาขานี้ได้ถูกปิดวันเรียบร้อยแล้ว`);
-    }
-  }
-
-  const activeDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
-  const dayId = activeDay ? activeDay.dayId : String(data.dayId || '').trim();
   const drawerId = String(data.drawerId || '').trim();
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lock = acquireScriptLock_(15000);
   try {
+    // Check if day is locked (inside LockService to prevent race with closeBusinessDay)
+    if (st.lockLedgerAfterDayClose !== false) {
+      const closedDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.businessDate === txDate && r.status === 'CLOSED');
+      const openDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
+      if (closedDay && !openDay) {
+        throw new Error(`ไม่สามารถบันทึกรายการได้: วันทำการ [${txDate}] ของสาขานี้ได้ถูกปิดวันเรียบร้อยแล้ว`);
+      }
+    }
+
+    if (drawerId) {
+      const targetDrawer = findRow(SHEETS.CASH_DRAWERS, r => r.drawerId === drawerId);
+      if (!targetDrawer || targetDrawer.branchId !== branchId) {
+        throw new Error(`ไม่พบลิ้นชักรหัส [${drawerId}] ในสาขา [${branchId}]`);
+      }
+      if (targetDrawer.status !== 'OPEN') {
+        throw new Error(`ไม่สามารถผูกกับลิ้นชัก [${drawerId}] ได้เนื่องจากลิ้นชักปิดไปแล้ว`);
+      }
+    }
+
+    const activeDay = findRow(SHEETS.BUSINESS_DAYS, r => r.branchId === branchId && r.status === 'OPEN');
+    const dayId = activeDay ? activeDay.dayId : String(data.dayId || '').trim();
     const yyyymmdd = txDate.replace(/-/g, '');
     const counterKey = (type === 'INCOME' ? 'INC_' : 'EXP_') + yyyymmdd;
     const runNum = incrementCounter_(counterKey);
@@ -531,8 +543,7 @@ function voidFinanceTxn(data = {}, sessionUser = {}) {
   if (!txnId) throw new Error('กรุณาระบุรหัสรายการที่ต้องการยกเลิก');
   if (!reason) throw new Error('กรุณาระบุเหตุผลในการยกเลิกรายการ');
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lock = acquireScriptLock_(15000);
   try {
     const target = typeof findRowsByText_ === 'function'
       ? (findRowsByText_(SHEETS.FINANCE_TXNS, 'txnId', txnId)[0] || null)
@@ -540,6 +551,9 @@ function voidFinanceTxn(data = {}, sessionUser = {}) {
 
     if (!target) {
       throw new Error(`ไม่พบรายการรหัส [${txnId}]`);
+    }
+    if (sessionUser && sessionUser.userId && typeof requireBranchAccess_ === 'function') {
+      requireBranchAccess_(sessionUser, target.branchId);
     }
 
     if (String(target.status) === 'VOID') {
@@ -695,23 +709,21 @@ function saveCashClosing(data = {}, sessionUser = {}) {
   const branchId = String(data.branchId || 'B01').trim();
   const openingFloat = Math.max(0, parseFloat(data.openingFloat) || 0);
   const actualCash = Math.max(0, parseFloat(data.actualCash) || 0);
-  const cashDrop = Math.max(0, parseFloat(data.cashDrop) || 0);
+  const cashDrop = Math.min(actualCash, Math.max(0, parseFloat(data.cashDrop) || 0));
   const note = String(data.note || '').trim();
   const denomJson = typeof data.denomBreakdown === 'object' ? JSON.stringify(data.denomBreakdown) : (typeof data.denomCounts === 'object' ? JSON.stringify(data.denomCounts) : String(data.denomJson || '{}'));
 
   const settingsRes = getFinanceSettings(branchId);
   const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
 
-  if (st.duplicateClosingPolicy === 'BLOCK') {
-    const existing = findRows(SHEETS.CASH_CLOSINGS, c => c.branchId === branchId && c.closeDate === closeDate && c.status !== 'VOID');
-    if (existing.length > 0) {
-      throw new Error(`สาขานี้ได้ทำการปิดยอดวันที่ ${closeDate} ไปแล้ว (นโยบายระบบไม่อนุญาตให้ปิดยอดซ้ำ)`);
-    }
-  }
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lock = acquireScriptLock_(15000);
   try {
+    if (st.duplicateClosingPolicy === 'BLOCK') {
+      const existing = findRows(SHEETS.CASH_CLOSINGS, c => c.branchId === branchId && c.closeDate === closeDate && c.status !== 'VOID');
+      if (existing.length > 0) {
+        throw new Error(`สาขานี้ได้ทำการปิดยอดวันที่ ${closeDate} ไปแล้ว (นโยบายระบบไม่อนุญาตให้ปิดยอดซ้ำ)`);
+      }
+    }
     // Re-verify figures authoritatively
     const preview = getCashClosingPreview(closeDate, branchId);
     const expectedCash = round2_(openingFloat + preview.cashSales + preview.cashIncome - preview.cashExpense);
@@ -1344,15 +1356,15 @@ function getBusinessDayClosePreview(payload = {}) {
 
   if (dayDrawers.length > 0) {
     expectedCash = round2_(totalDrawerActualCash + unassignedCashSales + cashIncome - cashExpense);
-    actualCash = round2_(totalDrawerActualCash + unassignedCashSales);
+    actualCash = round2_(Math.max(0, totalDrawerActualCash + unassignedCashSales + cashIncome - cashExpense));
     variance = round2_(totalDrawerVariance);
-    cashDrop = round2_(totalDrawerCashDrop + unassignedCashSales);
+    cashDrop = round2_(Math.min(actualCash, Math.max(0, totalDrawerCashDrop + unassignedCashSales + cashIncome - cashExpense)));
     carryForward = round2_(totalDrawerCarryForward);
   } else {
     expectedCash = round2_(dayOpeningFloat + effectiveCashSales + cashIncome - cashExpense);
-    actualCash = expectedCash;
+    actualCash = round2_(Math.max(0, expectedCash));
     variance = 0;
-    cashDrop = round2_(Math.max(0, actualCash - dayOpeningFloat));
+    cashDrop = round2_(Math.min(actualCash, Math.max(0, actualCash - dayOpeningFloat)));
     carryForward = dayOpeningFloat;
   }
 
@@ -1418,8 +1430,7 @@ function closeBusinessDay(payload = {}, sessionUser = {}) {
   const settingsRes = getFinanceSettings(branchId);
   const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lock = acquireScriptLock_(15000);
   try {
     const preview = getBusinessDayClosePreview({ branchId, dayId });
     if (!preview.canClose && st.requireCloseAllDrawersBeforeDayClose) {
@@ -1427,9 +1438,16 @@ function closeBusinessDay(payload = {}, sessionUser = {}) {
       throw new Error(`ไม่สามารถปิดวันทำการได้: ยังมีลิ้นชักเปิดค้างอยู่ ${preview.openDrawersCount} เครื่อง (${names}) กรุณาปิดลิ้นชักให้ครบก่อน`);
     }
 
-    const actualCash = payload.actualCash !== undefined ? round2_(parseFloat(payload.actualCash) || 0) : preview.actualCash;
+    const actualCash = payload.actualCash !== undefined ? round2_(Math.max(0, parseFloat(payload.actualCash) || 0)) : Math.max(0, preview.actualCash);
     const variance = round2_(actualCash - preview.expectedCash);
-    const cashDrop = payload.cashDrop !== undefined ? round2_(parseFloat(payload.cashDrop) || 0) : preview.cashDrop;
+    if (st.requireNoteOnVariance) {
+      const varianceVal = Math.abs(variance);
+      if (varianceVal > (st.varianceAlertThreshold || 0) && !closeNote) {
+        throw new Error(`ยอดเงินสดที่นับได้มีผลต่าง ${variance > 0 ? '+' : ''}${variance.toFixed(2)} บาท กรุณาระบุหมายเหตุชี้แจง`);
+      }
+    }
+    const rawCashDrop = payload.cashDrop !== undefined ? round2_(parseFloat(payload.cashDrop) || 0) : preview.cashDrop;
+    const cashDrop = round2_(Math.min(actualCash, Math.max(0, rawCashDrop)));
     const carryForward = round2_(Math.max(0, actualCash - cashDrop));
     const now = new Date().toISOString();
     const closedByName = sessionUser.name || sessionUser.username || 'Manager';
@@ -1626,11 +1644,15 @@ function openCashDrawer(payload = {}, sessionUser = {}) {
   const branchId = String(payload.branchId || 'B01').trim();
   const stationId = String(payload.stationId || 'POS-01').trim();
   const shiftLabel = String(payload.shiftLabel || payload.shift || 'กะเช้า').trim();
-  const openingFloat = Math.max(0, parseFloat(payload.openingFloat) || 0);
+  let openingFloat = Math.max(0, parseFloat(payload.openingFloat) || 0);
   const openNote = String(payload.note || payload.openNote || '').trim();
 
   const settingsRes = getFinanceSettings(branchId);
   const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
+  if (st.allowEditOpeningFloat === false) {
+    const statusInfo = getDayAndDrawerStatus(branchId, stationId);
+    openingFloat = Math.max(0, parseFloat(statusInfo.suggestedOpeningFloat) || 0);
+  }
 
   const lock = acquireScriptLock_(15000);
   try {
@@ -1736,11 +1758,13 @@ function recordDrawerMovement(payload = {}, sessionUser = {}) {
   }
   if (amount <= 0) throw new Error('จำนวนเงินต้องมากกว่า 0');
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lock = acquireScriptLock_(15000);
   try {
     const drawer = findRow(SHEETS.CASH_DRAWERS, r => r.drawerId === drawerId);
     if (!drawer) throw new Error(`ไม่พบลิ้นชักรหัส [${drawerId}]`);
+    if (sessionUser && sessionUser.userId && typeof requireBranchAccess_ === 'function') {
+      requireBranchAccess_(sessionUser, drawer.branchId);
+    }
     if (drawer.status !== 'OPEN') throw new Error(`ลิ้นชัก [${drawerId}] ได้ปิดกะไปแล้ว`);
 
     let movements = [];
@@ -1776,7 +1800,11 @@ function recordDrawerMovement(payload = {}, sessionUser = {}) {
       const cOut = parseFloat(r.cashOut) || 0;
       const mDrop = parseFloat(r.midShiftDrop) || 0;
 
-      r.expectedCash = round2_(opFloat + cSales + cIn - cOut - mDrop);
+      const nextExpected = round2_(opFloat + cSales + cIn - cOut - mDrop);
+      if (nextExpected < 0) {
+        throw new Error(`ไม่สามารถทำรายการได้: ยอดเงินสดในลิ้นชักไม่เพียงพอ (คงเหลือในระบบ ฿${(parseFloat(r.expectedCash) || 0).toFixed(2)})`);
+      }
+      r.expectedCash = nextExpected;
       r.movementsJson = JSON.stringify(movements);
       updatedDrawer = r;
       return r;
@@ -1808,13 +1836,16 @@ function recordDrawerMovement(payload = {}, sessionUser = {}) {
 /**
  * ดึงข้อมูลพรีวิวสำหรับเตรียมนับเงินปิดลิ้นชัก (Cash Drawer Close Preview)
  */
-function getCashDrawerClosePreview(drawerId = '') {
+function getCashDrawerClosePreview(drawerId = '', sessionUser = {}) {
   ensureFinanceSheets_();
   const cleanId = String(drawerId || '').trim();
   if (!cleanId) throw new Error('กรุณาระบุรหัสลิ้นชัก');
 
   const drawer = findRow(SHEETS.CASH_DRAWERS, r => r.drawerId === cleanId);
   if (!drawer) throw new Error(`ไม่พบลิ้นชักรหัส [${cleanId}]`);
+  if (sessionUser && sessionUser.userId && typeof requireBranchAccess_ === 'function') {
+    requireBranchAccess_(sessionUser, drawer.branchId);
+  }
 
   const settingsRes = getFinanceSettings(drawer.branchId);
   const st = settingsRes.effective || DEFAULT_FINANCE_SETTINGS_;
@@ -1900,7 +1931,7 @@ function closeCashDrawer(payload = {}, sessionUser = {}) {
   ensureFinanceSheets_();
   const drawerId = String(payload.drawerId || '').trim();
   const actualCash = Math.max(0, parseFloat(payload.actualCash) || 0);
-  const cashDrop = Math.max(0, parseFloat(payload.cashDrop) || 0);
+  const cashDrop = Math.min(actualCash, Math.max(0, parseFloat(payload.cashDrop) || 0));
   const closeNote = String(payload.note || payload.closeNote || '').trim();
   const denomObj = (payload.denomBreakdown && typeof payload.denomBreakdown === 'object')
     ? payload.denomBreakdown
@@ -1911,15 +1942,21 @@ function closeCashDrawer(payload = {}, sessionUser = {}) {
 
   if (!drawerId) throw new Error('กรุณาระบุรหัสลิ้นชัก');
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lock = acquireScriptLock_(15000);
   try {
-    const preview = getCashDrawerClosePreview(drawerId);
+    const preview = getCashDrawerClosePreview(drawerId, sessionUser);
     if (preview.status === 'CLOSED') {
       throw new Error(`ลิ้นชัก [${drawerId}] ได้ทำการปิดกะไปแล้วก่อนหน้านี้`);
     }
 
     const variance = round2_(actualCash - preview.expectedCash);
+    const st = preview.settings || DEFAULT_FINANCE_SETTINGS_;
+    if (st.requireNoteOnVariance) {
+      const varianceVal = Math.abs(variance);
+      if (varianceVal > (st.varianceAlertThreshold || 0) && !closeNote) {
+        throw new Error(`ยอดเงินสดที่นับได้มีผลต่าง ${variance > 0 ? '+' : ''}${variance.toFixed(2)} บาท กรุณาระบุหมายเหตุชี้แจง`);
+      }
+    }
     const carryForward = round2_(Math.max(0, actualCash - cashDrop));
     const now = new Date().toISOString();
 

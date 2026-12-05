@@ -50,11 +50,11 @@ function generateReceiptNo(branchCode = 'MAIN', dateObj = new Date()) {
   const resetCycle = getConfig('RECEIPT_RESET_CYCLE', 'DAILY').toUpperCase();
 
   const d = dateObj instanceof Date ? dateObj : new Date();
-  const yyyy = String(d.getFullYear());
+  const yyyy = Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy');
   const yy = yyyy.substring(2);
-  const be = String(d.getFullYear() + 543);
-  const mm = ('0' + (d.getMonth() + 1)).slice(-2);
-  const dd = ('0' + d.getDate()).slice(-2);
+  const be = String(parseInt(yyyy, 10) + 543);
+  const mm = Utilities.formatDate(d, 'Asia/Bangkok', 'MM');
+  const dd = Utilities.formatDate(d, 'Asia/Bangkok', 'dd');
 
   let counterPeriodKey = '';
   if (resetCycle === 'DAILY') {

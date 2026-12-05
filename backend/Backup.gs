@@ -172,10 +172,7 @@ function restoreDatabaseBackup(payload = {}, sessionUser = {}, activeToken = '')
     throw new Error('รูปแบบไฟล์สำรองข้อมูลไม่ถูกต้อง (ไม่พบข้อมูลตาราง)');
   }
 
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) {
-    throw new Error('ระบบกำลังประมวลผลรายการอื่นอยู่ กรุณารอสักครู่แล้วลองใหม่อีกครั้ง');
-  }
+  const lock = acquireScriptLock_(30000);
 
   try {
     const incomingTables = payload.tables;
@@ -191,7 +188,10 @@ function restoreDatabaseBackup(payload = {}, sessionUser = {}, activeToken = '')
     }
 
     // Checksum verification
-    if (payload.checksum && !payload.skipChecksumVerify) {
+    if (!payload.skipChecksumVerify) {
+      if (!payload.checksum) {
+        throw new Error('ไม่พบค่า Checksum ในไฟล์สำรองข้อมูล (หากต้องการข้ามการตรวจสอบ กรุณายืนยันการข้าม Checksum)');
+      }
       const expectedChecksum = computeBackupChecksum_(incomingTables);
       if (payload.checksum !== expectedChecksum) {
         throw new Error('การตรวจสอบความสมบูรณ์ของไฟล์ล้มเหลว (Checksum Mismatch) ไฟล์อาจเสียหายหรือถูกดัดแปลง');
@@ -315,13 +315,13 @@ function restoreDatabaseBackup(payload = {}, sessionUser = {}, activeToken = '')
 
     // INVALIDATE ALL CACHES IMMEDIATELY
     clearExecutionContextCache();
-    try {
-      const cache = CacheService.getScriptCache();
-      cache.remove(SCRIPT_CACHE_KEYS.PRODUCTS);
-      cache.remove(SCRIPT_CACHE_KEYS.BRANCHES);
-      cache.remove(SCRIPT_CACHE_KEYS.RECEIPT_TEXTS);
-      cache.remove(SCRIPT_CACHE_KEYS.CONFIG);
-    } catch (e) {}
+    Object.keys(TABLE_SCRIPT_CACHE_MAP).forEach(t => {
+      removeScriptCacheKey_(TABLE_SCRIPT_CACHE_MAP[t]);
+    });
+    removeScriptCacheKey_(SCRIPT_CACHE_KEYS.CONFIG);
+    if (typeof clearFinanceSettingsCache_ === 'function') {
+      clearFinanceSettingsCache_();
+    }
 
     const now = new Date().toISOString();
     setConfig('LAST_RESTORE_AT', now, 'วัน-เวลากู้คืนข้อมูลล่าสุด');

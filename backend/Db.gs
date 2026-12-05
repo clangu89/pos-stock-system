@@ -34,6 +34,31 @@ let _sheetCache = {};
 let _headersCache = {};
 let _configCache = null;
 let _tableCache = {};
+let _scriptLockDepth = 0;
+
+function acquireScriptLock_(timeoutMs) {
+  if (_scriptLockDepth > 0) {
+    _scriptLockDepth++;
+    return {
+      releaseLock: function() {
+        _scriptLockDepth = Math.max(0, _scriptLockDepth - 1);
+      }
+    };
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(timeoutMs || 15000)) {
+    throw new Error('ระบบกำลังประมวลผลรายการอื่น กรุณาลองใหม่อีกครั้ง');
+  }
+  _scriptLockDepth = 1;
+  return {
+    releaseLock: function() {
+      _scriptLockDepth = Math.max(0, _scriptLockDepth - 1);
+      if (_scriptLockDepth === 0) {
+        lock.releaseLock();
+      }
+    }
+  };
+}
 
 const SCRIPT_CACHE_KEYS = {
   PRODUCTS: 'cache_table_products',
@@ -140,6 +165,7 @@ function clearExecutionContextCache() {
   _configCache = null;
   _tableCache = {};
   _receiptTextsEnsured = false;
+  _scriptLockDepth = 0;
 }
 
 function getSpreadsheet() {
@@ -425,28 +451,33 @@ function updateRows(sheetName, predicate, updaterFn) {
  */
 function updateRowByIndex(sheetName, rowIndex, patchOrFn) {
   if (!rowIndex || rowIndex < 2) return false;
-  const sheet = getSheet(sheetName);
-  const headers = getSheetHeaders_(sheetName, sheet);
-  if (!headers || headers.length === 0) return false;
+  const lock = acquireScriptLock_(15000);
+  try {
+    const sheet = getSheet(sheetName);
+    const headers = getSheetHeaders_(sheetName, sheet);
+    if (!headers || headers.length === 0) return false;
 
-  const rowValues = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
-  const rowObj = {};
-  for (let j = 0; j < headers.length; j++) {
-    rowObj[headers[j]] = rowValues[j];
+    const rowValues = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
+    const rowObj = {};
+    for (let j = 0; j < headers.length; j++) {
+      rowObj[headers[j]] = rowValues[j];
+    }
+    rowObj._rowIndex = rowIndex;
+
+    const updated = typeof patchOrFn === 'function'
+      ? (patchOrFn(rowObj) || rowObj)
+      : Object.assign({}, rowObj, patchOrFn || {});
+
+    const outRow = headers.map(h => {
+      const v = updated[h];
+      return v === undefined || v === null ? '' : v;
+    });
+    sheet.getRange(rowIndex, 1, 1, headers.length).setValues([outRow]);
+    invalidateSheetCaches_(sheetName);
+    return updated;
+  } finally {
+    lock.releaseLock();
   }
-  rowObj._rowIndex = rowIndex;
-
-  const updated = typeof patchOrFn === 'function'
-    ? (patchOrFn(rowObj) || rowObj)
-    : Object.assign({}, rowObj, patchOrFn || {});
-
-  const outRow = headers.map(h => {
-    const v = updated[h];
-    return v === undefined || v === null ? '' : v;
-  });
-  sheet.getRange(rowIndex, 1, 1, headers.length).setValues([outRow]);
-  invalidateSheetCaches_(sheetName);
-  return updated;
 }
 
 function deleteRows(sheetName, predicate) {

@@ -31,11 +31,39 @@ function saveUserAccount(userData, sessionUser) {
     throw new Error('กรุณากรอกชื่อผู้ใช้ ชื่อ-นามสกุล และเลือกบทบาท (Role)');
   }
 
+  const roleExists = findRow(SHEETS.ROLES, r => r.roleId === roleId);
+  if (!roleExists) {
+    throw new Error(`ไม่พบบทบาท (Role) [${roleId}] ในระบบ`);
+  }
+
+  if (userData.password !== undefined && userData.password !== '') {
+    const pwd = String(userData.password);
+    if (pwd.trim().length < 6) {
+      throw new Error('รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
+    }
+  }
+
   const existing = findRow(SHEETS.USERS, r => String(r.username).toLowerCase() === username);
 
   if (userData.userId) {
     // Update existing user
     const userRow = findRow(SHEETS.USERS, r => r.userId === userData.userId);
+    if (!userRow) {
+      throw new Error('ไม่พบข้อมูลผู้ใช้ที่ต้องการแก้ไข');
+    }
+    const isDeactivating = userData.active !== undefined && (userData.active === false || String(userData.active) === 'false');
+    if (isDeactivating && sessionUser && userData.userId === sessionUser.userId) {
+      throw new Error('ไม่สามารถระงับบัญชีผู้ใช้ของตนเองได้');
+    }
+    if (userRow.roleId === 'admin' && (isDeactivating || roleId !== 'admin')) {
+      const activeAdmins = getTable(SHEETS.USERS).rows.filter(u =>
+        u.roleId === 'admin' && u.active !== false && String(u.active) !== 'false'
+      );
+      if (activeAdmins.length <= 1) {
+        throw new Error('ไม่สามารถระงับหรือเปลี่ยนสิทธิ์ผู้ดูแลระบบ (Admin) คนสุดท้ายได้');
+      }
+    }
+
     const applyUserPatch = r => {
       r.name = name;
       r.roleId = roleId;
@@ -52,10 +80,14 @@ function saveUserAccount(userData, sessionUser) {
       }
       return r;
     };
-    if (userRow && userRow._rowIndex) {
+    if (userRow._rowIndex) {
       updateRowByIndex(SHEETS.USERS, userRow._rowIndex, applyUserPatch);
     } else {
       updateRows(SHEETS.USERS, r => r.userId === userData.userId, applyUserPatch);
+    }
+    invalidateUserSessionsCache_(userData.userId);
+    if (isDeactivating) {
+      deleteRows(SHEETS.SESSIONS, r => r.userId === userData.userId);
     }
     logAudit(sessionUser.userId, 'UPDATE_USER', 'Users', { userId: userData.userId, username });
     return { ok: true, message: 'แก้ไขข้อมูลผู้ใช้สำเร็จ' };
@@ -136,6 +168,9 @@ function saveRolePermissions(roleData, sessionUser) {
     } else {
       updateRows(SHEETS.ROLES, r => r.roleId === roleId, r => Object.assign(r, rolePatch));
     }
+    // Invalidate session caches for all users with this role
+    const affectedUsers = getTable(SHEETS.USERS).rows.filter(u => u.roleId === roleId);
+    affectedUsers.forEach(u => invalidateUserSessionsCache_(u.userId));
     logAudit(sessionUser.userId, 'UPDATE_ROLE', 'Roles', { roleId, roleName });
   } else {
     appendRow(SHEETS.ROLES, {

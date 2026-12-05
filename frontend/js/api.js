@@ -15,8 +15,9 @@ const Api = {
     'admin:printProfiles'
   ]),
   MUTATING_KEYWORDS: [
-    'save', 'delete', 'create', 'void', 'open', 'close',
-    'checkout', 'receive', 'adjust', 'transfer', 'reset', 'restore'
+    'save', 'delete', 'create', 'void', 'open',
+    'checkout', 'receive', 'adjust', 'transfer', 'reset', 'restore',
+    ':closeday', ':closedrawer'
   ],
 
   _isMutating(action) {

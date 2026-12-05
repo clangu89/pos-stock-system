@@ -6,8 +6,8 @@ function getDailySalesReport(startDateStr, endDateStr, branchId = '') {
   const salesTable = getTable(SHEETS.SALES);
   const itemsTable = getTable(SHEETS.SALE_ITEMS);
 
-  const start = startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date(Date.now() - 30 * 86400000);
-  const end = endDateStr ? new Date(endDateStr + 'T23:59:59') : new Date();
+  const start = startDateStr ? new Date(startDateStr + 'T00:00:00+07:00') : new Date(Date.now() - 30 * 86400000);
+  const end = endDateStr ? new Date(endDateStr + 'T23:59:59.999+07:00') : new Date();
 
   // Single-pass filter for valid & void sales
   const validSales = [];
@@ -117,8 +117,8 @@ function getTopSellingReport(startDateStr, endDateStr, branchId = '', limit = 15
   const salesTable = getTable(SHEETS.SALES);
   const itemsTable = getTable(SHEETS.SALE_ITEMS);
 
-  const start = startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date(Date.now() - 30 * 86400000);
-  const end = endDateStr ? new Date(endDateStr + 'T23:59:59') : new Date();
+  const start = startDateStr ? new Date(startDateStr + 'T00:00:00+07:00') : new Date(Date.now() - 30 * 86400000);
+  const end = endDateStr ? new Date(endDateStr + 'T23:59:59.999+07:00') : new Date();
 
   const validReceipts = new Set();
   salesTable.rows.forEach(s => {
@@ -156,7 +156,9 @@ function getTopSellingReport(startDateStr, endDateStr, branchId = '', limit = 15
 
   const list = Object.keys(productAgg).map(k => {
     const item = productAgg[k];
-    item.profit = item.totalRevenue - item.totalCost;
+    item.totalRevenue = round2_(item.totalRevenue);
+    item.totalCost = round2_(item.totalCost);
+    item.profit = round2_(item.totalRevenue - item.totalCost);
     return item;
   });
 
@@ -209,9 +211,9 @@ function getStockValuationReport(branchId = '') {
   return {
     totalSkus,
     totalUnits,
-    totalCostValue,
-    totalRetailValue,
-    estimatedGrossProfit: totalRetailValue - totalCostValue,
+    totalCostValue: round2_(totalCostValue),
+    totalRetailValue: round2_(totalRetailValue),
+    estimatedGrossProfit: round2_(totalRetailValue - totalCostValue),
     lowStockCount: lowStockItems.length,
     lowStockItems
   };
@@ -226,8 +228,8 @@ function getReceiptsList(startDateStr, endDateStr, branchId = '', status = '', p
     ? getRecentRows_(SHEETS.SALES, Math.max(300, maxLimit))
     : (getTable(SHEETS.SALES).rows || []);
 
-  const start = startDateStr ? new Date(startDateStr + 'T00:00:00') : null;
-  const end = endDateStr ? new Date(endDateStr + 'T23:59:59') : null;
+  const start = startDateStr ? new Date(startDateStr + 'T00:00:00+07:00') : null;
+  const end = endDateStr ? new Date(endDateStr + 'T23:59:59.999+07:00') : null;
   const searchLower = search ? String(search).trim().toLowerCase() : '';
 
   const matched = [];
@@ -296,8 +298,8 @@ function getReceiptsList(startDateStr, endDateStr, branchId = '', status = '', p
       totalBills: totalBills,
       paidBills: paidBills,
       voidBills: voidBills,
-      totalAmount: totalAmount,
-      voidAmount: voidAmount
+      totalAmount: round2_(totalAmount),
+      voidAmount: round2_(voidAmount)
     }
   };
 }
