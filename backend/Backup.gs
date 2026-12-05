@@ -2,25 +2,27 @@
  * Backup.gs - Database Backup, Export, Integrity Checksum, and Safe Restore
  */
 
-const BACKUP_TEXT_COLUMNS = {
-  [SHEETS.USERS]: ['userId', 'username', 'passHash', 'salt', 'roleId', 'branchIds'],
-  [SHEETS.BRANCHES]: ['branchId', 'code', 'phone', 'taxId'],
-  [SHEETS.PRODUCTS]: ['sku', 'barcode', 'categoryId'],
-  [SHEETS.STOCK_BALANCE]: ['branchId', 'sku'],
-  [SHEETS.STOCK_MOVEMENTS]: ['movId', 'branchId', 'sku', 'refDoc'],
-  [SHEETS.STOCK_DOCS]: ['docNo', 'branchId', 'toBranchId'],
-  [SHEETS.SALES]: ['receiptNo', 'branchId', 'stationId', 'clientTxnId'],
-  [SHEETS.SALE_ITEMS]: ['receiptNo', 'sku', 'barcode'],
-  [SHEETS.COUNTERS]: ['key'],
-  [SHEETS.CONFIG]: ['key', 'value'],
-  [SHEETS.RECEIPT_TEXTS]: ['scopeId', 'branchId', 'phone', 'taxId'],
-  [SHEETS.PRINT_PROFILES]: ['profileId', 'branchId', 'stationId'],
-  [SHEETS.AUDIT_LOG]: ['userId'],
-  [SHEETS.FINANCE_TXNS]: ['txnId', 'txDate', 'branchId', 'refDoc', 'userId'],
-  [SHEETS.CASH_CLOSINGS]: ['closingId', 'closeDate', 'branchId', 'userId'],
-  [SHEETS.BUSINESS_DAYS]: ['dayId', 'businessDate', 'branchId', 'openedBy', 'closedBy'],
-  [SHEETS.CASH_DRAWERS]: ['drawerId', 'dayId', 'businessDate', 'branchId', 'stationId', 'openedBy', 'closedBy']
-};
+function getBackupTextColumns_() {
+  return {
+    [SHEETS.USERS]: ['userId', 'username', 'passHash', 'salt', 'roleId', 'branchIds'],
+    [SHEETS.BRANCHES]: ['branchId', 'code', 'phone', 'taxId'],
+    [SHEETS.PRODUCTS]: ['sku', 'barcode', 'categoryId'],
+    [SHEETS.STOCK_BALANCE]: ['branchId', 'sku'],
+    [SHEETS.STOCK_MOVEMENTS]: ['movId', 'branchId', 'sku', 'refDoc'],
+    [SHEETS.STOCK_DOCS]: ['docNo', 'branchId', 'toBranchId'],
+    [SHEETS.SALES]: ['receiptNo', 'branchId', 'stationId', 'clientTxnId'],
+    [SHEETS.SALE_ITEMS]: ['receiptNo', 'sku', 'barcode'],
+    [SHEETS.COUNTERS]: ['key'],
+    [SHEETS.CONFIG]: ['key', 'value'],
+    [SHEETS.RECEIPT_TEXTS]: ['scopeId', 'branchId', 'phone', 'taxId'],
+    [SHEETS.PRINT_PROFILES]: ['profileId', 'branchId', 'stationId'],
+    [SHEETS.AUDIT_LOG]: ['userId'],
+    [SHEETS.FINANCE_TXNS]: ['txnId', 'txDate', 'branchId', 'refDoc', 'userId'],
+    [SHEETS.CASH_CLOSINGS]: ['closingId', 'closeDate', 'branchId', 'userId'],
+    [SHEETS.BUSINESS_DAYS]: ['dayId', 'businessDate', 'branchId', 'openedBy', 'closedBy'],
+    [SHEETS.CASH_DRAWERS]: ['drawerId', 'dayId', 'businessDate', 'branchId', 'stationId', 'openedBy', 'closedBy']
+  };
+}
 
 function computeBackupChecksum_(tablesPayload) {
   const keys = Object.keys(tablesPayload || {}).sort();
@@ -267,7 +269,7 @@ function restoreDatabaseBackup(payload = {}, sessionUser = {}, activeToken = '')
       sheet.setFrozenRows(1);
 
       // Apply Text Column formatting (@) to prevent leading zeros from stripping
-      const textCols = BACKUP_TEXT_COLUMNS[sheetName] || [];
+      const textCols = getBackupTextColumns_()[sheetName] || [];
       if (textCols.length > 0) {
         setTextColumns_(sheetName, textCols);
       }

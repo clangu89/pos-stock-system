@@ -3,27 +3,27 @@
  */
 
 const DB_SCHEMAS = {
-    [SHEETS.USERS]: ['userId', 'username', 'passHash', 'salt', 'name', 'roleId', 'branchIds', 'active', 'lastLogin', 'failCount', 'lockedUntil', 'createdAt'],
-    [SHEETS.ROLES]: ['roleId', 'roleName', 'description', 'permissions', 'createdAt'],
-    [SHEETS.SESSIONS]: ['token', 'userId', 'createdAt', 'expiresAt', 'userAgent', 'ip', 'activeBranchId'],
-    [SHEETS.BRANCHES]: ['branchId', 'code', 'name', 'address', 'phone', 'taxId', 'active', 'createdAt'],
-    [SHEETS.CATEGORIES]: ['categoryId', 'name', 'color', 'sortOrder'],
-    [SHEETS.UNITS]: ['unitId', 'name'],
-    [SHEETS.PRODUCTS]: ['sku', 'barcode', 'name', 'categoryId', 'unit', 'costPrice', 'salePrice', 'minStock', 'active', 'imageUrl', 'createdAt', 'updatedAt'],
-    [SHEETS.STOCK_BALANCE]: ['branchId', 'sku', 'qty', 'updatedAt'],
-    [SHEETS.STOCK_MOVEMENTS]: ['movId', 'ts', 'branchId', 'sku', 'type', 'qtyIn', 'qtyOut', 'balanceAfter', 'refDoc', 'userId', 'note'],
-    [SHEETS.STOCK_DOCS]: ['docNo', 'type', 'branchId', 'toBranchId', 'status', 'itemsJson', 'userId', 'note', 'createdAt'],
-    [SHEETS.SALES]: ['receiptNo', 'ts', 'branchId', 'stationId', 'userId', 'cashierName', 'subtotal', 'discount', 'vat', 'total', 'received', 'change', 'payMethod', 'status', 'voidBy', 'voidAt', 'voidReason', 'clientTxnId', 'dayId', 'drawerId'],
-    [SHEETS.SALE_ITEMS]: ['receiptNo', 'lineNo', 'sku', 'barcode', 'name', 'qty', 'unitPrice', 'unitCost', 'discount', 'amount'],
-    [SHEETS.COUNTERS]: ['key', 'value', 'updatedAt'],
-    [SHEETS.CONFIG]: ['key', 'value', 'description', 'updatedAt'],
-    [SHEETS.RECEIPT_TEXTS]: ['scopeId', 'branchId', 'receiptTitle', 'storeName', 'subHeader', 'address', 'phone', 'taxId', 'footer', 'showAddress', 'showPhone', 'showTaxId', 'showCashier', 'showBranch', 'updatedBy', 'updatedAt'],
-    [SHEETS.PRINT_PROFILES]: ['profileId', 'branchId', 'stationId', 'printerName', 'paperType', 'widthMm', 'heightMm', 'marginMm', 'fontSize', 'copies', 'autoPrint', 'showLogo', 'updatedAt'],
-    [SHEETS.AUDIT_LOG]: ['ts', 'userId', 'action', 'target', 'detail'],
-    [SHEETS.FINANCE_TXNS]: ['txnId', 'ts', 'txDate', 'branchId', 'type', 'category', 'amount', 'payMethod', 'refDoc', 'description', 'status', 'userId', 'userName', 'voidBy', 'voidAt', 'voidReason', 'dayId', 'drawerId'],
-    [SHEETS.CASH_CLOSINGS]: ['closingId', 'ts', 'closeDate', 'branchId', 'openingFloat', 'cashSales', 'transferSales', 'qrSales', 'cashIncome', 'cashExpense', 'expectedCash', 'actualCash', 'variance', 'cashDrop', 'carryForward', 'denomJson', 'note', 'status', 'userId', 'userName'],
-    [SHEETS.BUSINESS_DAYS]: ['dayId', 'businessDate', 'branchId', 'status', 'openingFloat', 'openedAt', 'openedBy', 'openedByName', 'openNote', 'drawerCount', 'cashSales', 'transferSales', 'qrSales', 'otherSales', 'cashIncome', 'cashExpense', 'drawerCashIn', 'drawerCashOut', 'drawerMidDrop', 'expectedCash', 'actualCash', 'variance', 'cashDrop', 'carryForward', 'closedAt', 'closedBy', 'closedByName', 'closeNote', 'zReportJson'],
-    [SHEETS.CASH_DRAWERS]: ['drawerId', 'dayId', 'businessDate', 'branchId', 'stationId', 'shiftLabel', 'status', 'openingFloat', 'openedAt', 'openedBy', 'openedByName', 'openNote', 'cashIn', 'cashOut', 'midShiftDrop', 'movementsJson', 'cashSales', 'transferSales', 'qrSales', 'otherSales', 'saleCount', 'expectedCash', 'actualCash', 'variance', 'cashDrop', 'carryForward', 'denomJson', 'closedAt', 'closedBy', 'closedByName', 'closeNote']
+    Users: ['userId', 'username', 'passHash', 'salt', 'name', 'roleId', 'branchIds', 'active', 'lastLogin', 'failCount', 'lockedUntil', 'createdAt'],
+    Roles: ['roleId', 'roleName', 'description', 'permissions', 'createdAt'],
+    Sessions: ['token', 'userId', 'createdAt', 'expiresAt', 'userAgent', 'ip', 'activeBranchId'],
+    Branches: ['branchId', 'code', 'name', 'address', 'phone', 'taxId', 'active', 'createdAt'],
+    Categories: ['categoryId', 'name', 'color', 'sortOrder'],
+    Units: ['unitId', 'name'],
+    Products: ['sku', 'barcode', 'name', 'categoryId', 'unit', 'costPrice', 'salePrice', 'minStock', 'active', 'imageUrl', 'createdAt', 'updatedAt'],
+    StockBalance: ['branchId', 'sku', 'qty', 'updatedAt'],
+    StockMovements: ['movId', 'ts', 'branchId', 'sku', 'type', 'qtyIn', 'qtyOut', 'balanceAfter', 'refDoc', 'userId', 'note'],
+    StockDocs: ['docNo', 'type', 'branchId', 'toBranchId', 'status', 'itemsJson', 'userId', 'note', 'createdAt'],
+    Sales: ['receiptNo', 'ts', 'branchId', 'stationId', 'userId', 'cashierName', 'subtotal', 'discount', 'vat', 'total', 'received', 'change', 'payMethod', 'status', 'voidBy', 'voidAt', 'voidReason', 'clientTxnId', 'dayId', 'drawerId'],
+    SaleItems: ['receiptNo', 'lineNo', 'sku', 'barcode', 'name', 'qty', 'unitPrice', 'unitCost', 'discount', 'amount'],
+    Counters: ['key', 'value', 'updatedAt'],
+    Config: ['key', 'value', 'description', 'updatedAt'],
+    ReceiptTexts: ['scopeId', 'branchId', 'receiptTitle', 'storeName', 'subHeader', 'address', 'phone', 'taxId', 'footer', 'showAddress', 'showPhone', 'showTaxId', 'showCashier', 'showBranch', 'updatedBy', 'updatedAt'],
+    PrintProfiles: ['profileId', 'branchId', 'stationId', 'printerName', 'paperType', 'widthMm', 'heightMm', 'marginMm', 'fontSize', 'copies', 'autoPrint', 'showLogo', 'updatedAt'],
+    AuditLog: ['ts', 'userId', 'action', 'target', 'detail'],
+    FinanceTxns: ['txnId', 'ts', 'txDate', 'branchId', 'type', 'category', 'amount', 'payMethod', 'refDoc', 'description', 'status', 'userId', 'userName', 'voidBy', 'voidAt', 'voidReason', 'dayId', 'drawerId'],
+    CashClosings: ['closingId', 'ts', 'closeDate', 'branchId', 'openingFloat', 'cashSales', 'transferSales', 'qrSales', 'cashIncome', 'cashExpense', 'expectedCash', 'actualCash', 'variance', 'cashDrop', 'carryForward', 'denomJson', 'note', 'status', 'userId', 'userName'],
+    BusinessDays: ['dayId', 'businessDate', 'branchId', 'status', 'openingFloat', 'openedAt', 'openedBy', 'openedByName', 'openNote', 'drawerCount', 'cashSales', 'transferSales', 'qrSales', 'otherSales', 'cashIncome', 'cashExpense', 'drawerCashIn', 'drawerCashOut', 'drawerMidDrop', 'expectedCash', 'actualCash', 'variance', 'cashDrop', 'carryForward', 'closedAt', 'closedBy', 'closedByName', 'closeNote', 'zReportJson'],
+    CashDrawers: ['drawerId', 'dayId', 'businessDate', 'branchId', 'stationId', 'shiftLabel', 'status', 'openingFloat', 'openedAt', 'openedBy', 'openedByName', 'openNote', 'cashIn', 'cashOut', 'midShiftDrop', 'movementsJson', 'cashSales', 'transferSales', 'qrSales', 'otherSales', 'saleCount', 'expectedCash', 'actualCash', 'variance', 'cashDrop', 'carryForward', 'denomJson', 'closedAt', 'closedBy', 'closedByName', 'closeNote']
 };
 
 function setupDatabase() {

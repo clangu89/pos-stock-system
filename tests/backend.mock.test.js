@@ -842,5 +842,31 @@ test('GAS Mock: Performance optimizations, cache validity, and getRecentSalesRow
   assert.ok(ssAfterClear);
 });
 
+test('GAS Mock: backend files load cleanly in alphabetical order (GAS V8 runtime parity)', () => {
+  const { sandbox: baseSandbox } = createGasMockContext();
+  const alphaSandbox = {
+    console: baseSandbox.console,
+    Session: baseSandbox.Session,
+    SpreadsheetApp: baseSandbox.SpreadsheetApp,
+    PropertiesService: baseSandbox.PropertiesService,
+    CacheService: baseSandbox.CacheService,
+    LockService: baseSandbox.LockService,
+    Utilities: baseSandbox.Utilities,
+    ContentService: baseSandbox.ContentService
+  };
+  vm.createContext(alphaSandbox);
+
+  const backendDir = path.join(__dirname, '..', 'backend');
+  const alphaFiles = fs.readdirSync(backendDir).filter(f => f.endsWith('.gs')).sort();
+  for (const f of alphaFiles) {
+    const code = fs.readFileSync(path.join(backendDir, f), 'utf8');
+    vm.runInContext(code, alphaSandbox, { filename: f });
+  }
+  assert.ok(typeof alphaSandbox.getBackupTextColumns_ === 'function');
+  const schemas = vm.runInContext('DB_SCHEMAS', alphaSandbox);
+  assert.ok(schemas && schemas.Users);
+  assert.ok(alphaSandbox.getBackupTextColumns_()[vm.runInContext('SHEETS', alphaSandbox).USERS]);
+});
+
 
 module.exports = { createGasMockContext };
