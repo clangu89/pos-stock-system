@@ -1,5 +1,5 @@
 /**
- * launcher.js - Post-login Dashboard Launcher with Visual Module Cards
+ * launcher.js - Post-login Focus Workspace Launcher with Clean Quick Launch Bar
  */
 
 const LauncherModule = {
@@ -7,86 +7,143 @@ const LauncherModule = {
     const container = document.getElementById('launcherCardsContainer');
     if (!container) return;
 
+    const greetingEl = document.getElementById('launcherGreeting');
+    if (greetingEl && typeof Auth !== 'undefined') {
+      const user = Auth.getUser ? Auth.getUser() : null;
+      const branch = Auth.activeBranch || null;
+      const userName = (user && (user.name || user.username)) || '';
+      const branchName = (branch && branch.name) || '';
+      if (userName || branchName) {
+        greetingEl.textContent = [
+          userName ? `สวัสดี, ${userName}` : '',
+          branchName ? `สาขา: ${branchName}` : ''
+        ].filter(Boolean).join(' • ');
+      }
+    }
+
+    const canFinance = Auth.hasPerm('finance', 'view');
+
     const modules = [
       {
         id: 'sales',
-        title: 'ระบบงานขาย (POS)',
-        desc: 'ขายสินค้าหลายบิลพร้อมกัน พิมพ์ใบเสร็จความร้อนอัตโนมัติ เสียงพูดแจ้งยอด ชำระเงินสด/โอน และยกเลิกใบเสร็จ',
+        title: 'ระบบงานขายหน้าร้าน (POS)',
+        desc: 'สแกนบาร์โค้ด คิดเงินหลายบิล พิมพ์ใบเสร็จ และยกเลิกบิล',
         icon: '🛒',
-        color: 'from-blue-600 to-indigo-700',
+        tint: 'bg-blue-50 text-blue-600 border-blue-100',
         allowed: Auth.hasPerm('sales', 'view')
       },
       {
         id: 'stock',
         title: 'ระบบสต๊อกสินค้า',
-        desc: 'จัดการข้อมูลสินค้า แคตตาล็อก รับสินค้าเข้า ปรับปรุงยอดตรวจนับ โอนย้ายระหว่างสาขา และประวัติการเคลื่อนไหว (Stock Card)',
+        desc: 'จัดการสินค้า รับเข้า ปรับยอด และโอนย้ายสาขา',
         icon: '📦',
-        color: 'from-emerald-600 to-teal-700',
+        tint: 'bg-emerald-50 text-emerald-600 border-emerald-100',
         allowed: Auth.hasPerm('stock', 'view')
       },
       {
         id: 'reports',
-        title: 'ระบบรายงาน (Reports)',
-        desc: 'วิเคราะห์ยอดขายรายวัน จัดอันดับสินค้าขายดี รายงานมูลค่าสต๊อก/สินค้าใกล้หมด ตรวจสอบใบเสร็จ และพิมพ์ซ้ำ (Reprint) พร้อมส่งออก CSV',
+        title: 'ระบบรายงาน',
+        desc: 'ยอดขายรายวัน สินค้าขายดี มูลค่าสต๊อก และใบเสร็จ',
         icon: '📊',
-        color: 'from-amber-500 to-orange-600',
+        tint: 'bg-amber-50 text-amber-600 border-amber-100',
         allowed: Auth.hasPerm('reports', 'view')
       },
       {
         id: 'finance',
-        title: 'ระบบการเงิน (Finance)',
-        desc: 'สรุปกระแสเงินสดแยกช่องทางชำระ (เงินสด/โอน/QR) บันทึกรายรับ-รายจ่ายหน้าร้าน และปิดยอดนับเงินสดส่งประจำวัน',
+        title: 'ระบบการเงิน',
+        desc: 'เปิด-ปิดวัน ลิ้นชักจุดขาย รับ-จ่าย และกระแสเงินสด',
         icon: '💰',
-        color: 'from-violet-600 to-purple-700',
-        allowed: Auth.hasPerm('finance', 'view')
+        tint: 'bg-purple-50 text-purple-600 border-purple-100',
+        allowed: canFinance
       },
       {
         id: 'admin',
-        title: 'ระบบผู้ดูแลระบบ (Admin)',
-        desc: 'จัดการผู้ใช้งาน สิทธิ์การเข้าถึง รูปแบบเลขที่ใบเสร็จ ตั้งค่าไดรเวอร์และเครื่องพิมพ์ ตั้งค่าเสียงพูดระบบ และ Audit Logs',
+        title: 'ผู้ดูแลระบบ (Admin)',
+        desc: 'ผู้ใช้ สิทธิ์ สาขา เครื่องพิมพ์ และสำรองข้อมูล',
         icon: '⚙️',
-        color: 'from-slate-700 to-gray-900',
+        tint: 'bg-slate-100 text-slate-700 border-slate-200',
         allowed: Auth.hasPerm('admin', 'view')
       },
       {
         id: 'manual',
-        title: 'คู่มือการใช้งาน (Manual)',
-        desc: 'คู่มือฉบับสมบูรณ์ วิธีติดตั้งและเริ่มใช้งาน ตารางคีย์ลัดแคชเชียร์ (F1) การขาย สต๊อก การเงิน และการแก้ปัญหาที่พบบ่อย',
+        title: 'คู่มือการใช้งาน',
+        desc: 'วิธีใช้งานระบบและตารางคีย์ลัด (F1)',
         icon: '📖',
-        color: 'from-sky-600 to-blue-700',
+        tint: 'bg-sky-50 text-sky-600 border-sky-100',
         allowed: true
       }
     ];
 
-    container.innerHTML = modules.map(m => {
-      if (!m.allowed) {
-        return `
-          <div class="relative bg-white/60 border border-slate-200 rounded-3xl p-6 shadow-sm opacity-50 cursor-not-allowed select-none">
-            <div class="absolute top-4 right-4 bg-slate-200 text-slate-600 px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1">
-              🔒 ไม่มีสิทธิ์
-            </div>
-            <div class="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center text-3xl mb-4">
-              ${m.icon}
-            </div>
-            <h3 class="text-xl font-bold text-slate-700 mb-2">${m.title}</h3>
-            <p class="text-sm text-slate-500 leading-relaxed">${m.desc}</p>
-          </div>
-        `;
-      }
+    const allowedModules = modules.filter(m => m.allowed);
+    const salesModule = allowedModules.find(m => m.id === 'sales');
+    const secondaryModules = allowedModules.filter(m => m.id !== 'sales');
 
-      return `
-        <div onclick="Router.navigate('${m.id}')"
-             class="group relative bg-white border border-slate-100 hover:border-slate-300 rounded-3xl p-6 shadow-md hover:shadow-2xl transition-all duration-300 cursor-pointer transform hover:-translate-y-1">
-          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br ${m.color} text-white flex items-center justify-center text-3xl mb-4 shadow-lg group-hover:scale-110 transition-transform">
-            ${m.icon}
+    let html = '';
+
+    // 1. Focus Workspace Hero Card (POS)
+    if (salesModule) {
+      html += `
+        <div onclick="Router.navigate('sales')"
+             class="col-span-full group bg-white border border-slate-200/90 hover:border-blue-400 rounded-3xl p-5 sm:p-6 shadow-xs hover:shadow-lg transition-all duration-200 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center text-2xl shadow-md group-hover:scale-105 transition-transform flex-shrink-0">
+              ${salesModule.icon}
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-lg sm:text-xl font-black text-slate-900 group-hover:text-blue-700 transition-colors">${salesModule.title}</h3>
+                <span class="hidden sm:inline-block px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold border border-blue-100">งานหน้าร้าน</span>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-500 mt-0.5">${salesModule.desc}</p>
+            </div>
           </div>
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xl font-bold text-slate-900 group-hover:text-blue-600 transition-colors">${m.title}</h3>
-            <span class="text-slate-400 group-hover:text-blue-600 group-hover:translate-x-1 transition-all">➔</span>
+
+          <div class="flex items-center gap-2 flex-wrap md:flex-nowrap flex-shrink-0">
+            ${canFinance ? `
+              <button type="button" onclick="event.stopPropagation(); Router.navigate('finance_openday');"
+                      class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-xs font-bold transition cursor-pointer">
+                🌅 เปิดวัน
+              </button>
+              <button type="button" onclick="event.stopPropagation(); Router.navigate('finance_drawers');"
+                      class="px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200/80 text-xs font-bold transition cursor-pointer">
+                🗄️ ลิ้นชัก
+              </button>
+            ` : ''}
+            <span class="px-4 py-2 rounded-xl bg-blue-600 group-hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 transition">
+              <span>เปิดหน้าขาย</span>
+              <span class="group-hover:translate-x-0.5 transition-transform">➔</span>
+            </span>
           </div>
-          <p class="text-sm text-slate-600 leading-relaxed">${m.desc}</p>
         </div>
       `;
-    }).join('');
+    }
+
+    // 2. Section Label for Back-Office Compact Tiles
+    if (salesModule && secondaryModules.length > 0) {
+      html += `
+        <div class="col-span-full pt-1 flex items-center justify-between">
+          <span class="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider">ระบบจัดการและรายงาน</span>
+        </div>
+      `;
+    }
+
+    // 3. Compact Secondary Tiles
+    html += secondaryModules.map(m => `
+      <div onclick="Router.navigate('${m.id}')"
+           class="group bg-white border border-slate-200/80 hover:border-slate-300 rounded-2xl p-4 shadow-xs hover:shadow-md transition-all duration-150 cursor-pointer flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl ${m.tint} border flex items-center justify-center text-xl flex-shrink-0 group-hover:scale-105 transition-transform">
+          ${m.icon}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors truncate">${m.title}</h3>
+            <span class="text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all text-xs flex-shrink-0">➔</span>
+          </div>
+          <p class="text-[11px] text-slate-500 truncate mt-0.5">${m.desc}</p>
+        </div>
+      </div>
+    `).join('');
+
+    container.innerHTML = html;
   }
 };

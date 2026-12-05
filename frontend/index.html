@@ -125,17 +125,17 @@
       </div>
     </section>
 
-    <!-- 2. LAUNCHER DASHBOARD (SCREEN WITH ICONS) -->
-    <section id="view_launcher" class="view-screen hidden space-y-6">
-      <div class="flex items-center justify-between pb-4 border-b border-slate-200">
+    <!-- 2. LAUNCHER DASHBOARD (FOCUS WORKSPACE + QUICK LAUNCH BAR) -->
+    <section id="view_launcher" class="view-screen hidden space-y-5 max-w-5xl mx-auto w-full py-2">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between pb-3.5 border-b border-slate-200/80 gap-2">
         <div>
           <h1 class="text-2xl font-black text-slate-900 tracking-tight">เลือกระบบการทำงาน</h1>
-          <p class="text-xs text-slate-500 mt-0.5">ระบบที่แสดงขึ้นกับสิทธิ์การเข้าใช้งานของผู้ใช้ปัจจุบัน</p>
+          <p id="launcherGreeting" class="text-xs text-slate-500 mt-0.5">พร้อมเริ่มงานขายและจัดการร้านค้า</p>
         </div>
       </div>
 
-      <!-- Icon Cards Grid -->
-      <div id="launcherCardsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-4">
+      <!-- Focus Workspace + Compact Tiles Grid -->
+      <div id="launcherCardsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <!-- Rendered dynamically by launcher.js -->
       </div>
     </section>
@@ -4240,22 +4240,22 @@
   <iframe id="receiptPrintIframe" class="hidden"></iframe>
 
   <!-- ================= SCRIPTS ================= -->
-  <script defer src="config.js?v=20261205-v26"></script>
-  <script defer src="js/numberToThai.js?v=20261205-v26"></script>
-  <script defer src="js/sound.js?v=20261205-v26"></script>
-  <script defer src="js/print.js?v=20261205-v26"></script>
-  <script defer src="js/ui.js?v=20261205-v26"></script>
-  <script defer src="js/api.js?v=20261205-v26"></script>
-  <script defer src="js/auth.js?v=20261205-v26"></script>
-  <script defer src="js/modules/launcher.js?v=20261205-v26"></script>
-  <script defer src="js/modules/sales.js?v=20261205-v26"></script>
-  <script defer src="js/modules/stock.js?v=20261205-v26"></script>
-  <script defer src="js/modules/reports.js?v=20261205-v26"></script>
-  <script defer src="js/modules/finance.js?v=20261205-v26"></script>
-  <script defer src="js/modules/admin.js?v=20261205-v26"></script>
-  <script defer src="js/modules/manualData.js?v=20261205-v26"></script>
-  <script defer src="js/modules/manual.js?v=20261205-v26"></script>
-  <script defer src="js/router.js?v=20261205-v26"></script>
+  <script defer src="config.js?v=20261205-v27"></script>
+  <script defer src="js/numberToThai.js?v=20261205-v27"></script>
+  <script defer src="js/sound.js?v=20261205-v27"></script>
+  <script defer src="js/print.js?v=20261205-v27"></script>
+  <script defer src="js/ui.js?v=20261205-v27"></script>
+  <script defer src="js/api.js?v=20261205-v27"></script>
+  <script defer src="js/auth.js?v=20261205-v27"></script>
+  <script defer src="js/modules/launcher.js?v=20261205-v27"></script>
+  <script defer src="js/modules/sales.js?v=20261205-v27"></script>
+  <script defer src="js/modules/stock.js?v=20261205-v27"></script>
+  <script defer src="js/modules/reports.js?v=20261205-v27"></script>
+  <script defer src="js/modules/finance.js?v=20261205-v27"></script>
+  <script defer src="js/modules/admin.js?v=20261205-v27"></script>
+  <script defer src="js/modules/manualData.js?v=20261205-v27"></script>
+  <script defer src="js/modules/manual.js?v=20261205-v27"></script>
+  <script defer src="js/router.js?v=20261205-v27"></script>
 
   <script>
     // System Startup
