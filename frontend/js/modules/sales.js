@@ -921,24 +921,26 @@ const SalesModule = {
       const isOut = stock <= 0;
       const displayName = this.searchQuery ? this.highlightMatchedText(p.name, this.searchQuery) : this.escapeHtml(p.name);
       const displaySku = this.searchQuery ? this.highlightMatchedText(p.sku, this.searchQuery) : this.escapeHtml(p.sku);
+      const safeUnit = this.escapeHtml(p.unit || 'ชิ้น');
 
       return `
-        <div onclick="SalesModule.addProductBySku('${p.sku}')"
-             class="group bg-white rounded-2xl p-2.5 border border-slate-200 hover:border-blue-500 shadow-sm hover:shadow-md transition-all duration-150 cursor-pointer flex flex-col justify-between select-none relative overflow-hidden ${isOut ? 'opacity-60' : ''}">
-          <div>
-            <div class="flex items-start justify-between gap-1 mb-1">
-              <span class="text-[11px] font-mono font-bold text-slate-400">${displaySku}</span>
-              <span class="text-[10px] px-1.5 py-0.5 rounded-full font-bold ${isOut ? 'bg-rose-100 text-rose-700' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
-                ${stock}
-              </span>
-            </div>
-            <h4 class="font-bold text-xs sm:text-sm text-slate-800 group-hover:text-blue-600 transition-colors line-clamp-2 mb-1.5 leading-snug">
+        <div onclick="SalesModule.addProductBySku('${this.escapeHtml(p.sku)}')"
+             class="group bg-white rounded-xl px-3 py-2.5 border border-slate-200 hover:border-blue-500 hover:bg-blue-50/30 shadow-sm hover:shadow transition-all duration-150 cursor-pointer flex items-center justify-between gap-2.5 select-none ${isOut ? 'opacity-60' : ''}">
+          <div class="min-w-0 flex-1">
+            <h4 class="font-bold text-xs sm:text-sm text-slate-800 group-hover:text-blue-700 transition-colors truncate leading-snug">
               ${displayName}
             </h4>
+            <div class="flex items-center gap-1.5 mt-0.5 text-[11px] flex-wrap">
+              <span class="font-mono font-semibold text-slate-400">${displaySku}</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full font-bold ${isOut ? 'bg-rose-100 text-rose-700' : isLow ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
+                คงเหลือ ${stock} ${safeUnit}
+              </span>
+            </div>
           </div>
-          <div class="flex items-baseline justify-between pt-1.5 border-t border-slate-100">
-            <span class="text-[11px] text-slate-400">${this.escapeHtml(p.unit || 'ชิ้น')}</span>
-            <span class="text-sm sm:text-base font-extrabold text-blue-700">฿${(parseFloat(p.salePrice) || 0).toFixed(2)}</span>
+          <div class="shrink-0 flex items-center gap-2">
+            <span class="text-sm sm:text-base font-extrabold font-mono text-blue-700">฿${(parseFloat(p.salePrice) || 0).toFixed(2)}</span>
+            <span class="w-6 h-6 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-500 group-hover:text-white flex items-center justify-center font-bold text-xs transition-colors">+</span>
           </div>
         </div>
       `;
@@ -993,12 +995,14 @@ const SalesModule = {
     }
 
     cartList.innerHTML = bill.items.map(it => `
-      <div class="flex items-center justify-between p-3 bg-slate-50 hover:bg-blue-50/50 rounded-2xl border border-slate-200/70 transition">
-        <div class="flex-1 pr-2">
-          <div class="font-bold text-sm text-slate-900 line-clamp-1">${it.name}</div>
-          <div class="text-xs text-slate-400 font-mono">฿${it.unitPrice.toFixed(2)} / ชิ้น</div>
+      <div class="flex items-center justify-between gap-3 p-3 bg-slate-50 hover:bg-blue-50/50 rounded-2xl border border-slate-200/70 transition">
+        <div class="flex-1 min-w-0 pr-2">
+          <div class="font-bold text-sm text-slate-900 truncate">${this.escapeHtml(it.name)}</div>
+          <div class="text-xs text-slate-400 font-mono">
+            <span>${this.escapeHtml(it.sku || '')}</span> • <span>฿${it.unitPrice.toFixed(2)} / ${this.escapeHtml(it.unit || 'ชิ้น')}</span>
+          </div>
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1 shrink-0">
           <button onclick="SalesModule.updateItemQty('${it.sku}', -1)"
                   class="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-base flex items-center justify-center hover:bg-slate-100 active:scale-95 transition shadow-sm cursor-pointer">
             -
@@ -1006,17 +1010,17 @@ const SalesModule = {
           <input type="number" min="1" step="1" value="${it.qty}"
                  onchange="SalesModule.setItemQty('${it.sku}', this.value)"
                  onclick="this.select()"
-                 class="w-11 h-9 text-center font-extrabold text-sm text-slate-800 font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
+                 class="w-12 h-9 text-center font-extrabold text-sm text-slate-800 font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
           <button onclick="SalesModule.updateItemQty('${it.sku}', 1)"
                   class="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-base flex items-center justify-center hover:bg-slate-100 active:scale-95 transition shadow-sm cursor-pointer">
             +
           </button>
         </div>
-        <div class="w-20 text-right font-extrabold text-sm text-slate-900 font-mono">
+        <div class="w-24 text-right font-extrabold text-sm sm:text-base text-slate-900 font-mono shrink-0">
           ฿${it.amount.toFixed(2)}
         </div>
         <button onclick="SalesModule.removeItemFromCart('${it.sku}')"
-                class="ml-2 text-slate-400 hover:text-rose-600 transition p-1">
+                class="ml-1 text-slate-400 hover:text-rose-600 transition p-1 shrink-0">
           🗑️
         </button>
       </div>

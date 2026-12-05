@@ -156,7 +156,8 @@ test('Phase 1-3 Frontend: Expanded POS Layout, Finance Hub/Sub-screens, and Moda
   // 1. Expanded POS layout & modals
   assert.ok(indexHtml.includes('id="mainContainer"'));
   assert.ok(indexHtml.includes('id="mainHeaderInner"'));
-  assert.ok(indexHtml.includes('lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_430px]'));
+  assert.ok(indexHtml.includes('lg:grid-cols-[30%_minmax(0,1fr)]'));
+  assert.ok(indexHtml.includes('id="posProductGrid" class="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 gap-1.5'));
   assert.ok(indexHtml.includes('id="posBillDiscountModal"'));
   assert.ok(indexHtml.includes('id="posSwitchStationModal"'));
   assert.ok(indexHtml.includes('id="posDrawerMovementModal"'));
